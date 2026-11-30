@@ -1,18 +1,18 @@
 # 简易小车快速启动命令
 
-系统版本：Bianbu 2.3.5
+系统版本：Bianbu 4.0.8
 ROS2 版本：Humble
 
 PC Linux 版本：Ubuntu22.04，ROS2 Humble
 
-环境配置：K1参考 installation.md、PC 安装 ROS2 Humble 并编译 visualization 包
+环境配置：K3参考 installation.md、PC 安装 ROS2 Humble 并编译 visualization 包
 
 ## 建图
 
 ### 启动底盘
 
 ```bash
-ros2 launch jdbot_base_bringup start_control_diffcar_esp32_c6.launch.py publish_tf:=false odom_topic:=odom_base wheel_base:=0.169 wheel_diameter:=0.065 min_angular_speed:=0.05 min_linear_speed:=0.01 use_cpp:=true
+ros2 launch jdbot_base_bringup start_control_esp32_c6.launch.py publish_tf:=false odom_topic:=odom_base wheel_base:=0.169 wheel_diameter:=0.065 min_angular_speed:=0.05 min_linear_speed:=0.01 use_cpp:=true
 ```
 
 ### 启动雷达
@@ -52,7 +52,7 @@ ros2 run nav2_map_server map_saver_cli -f my_map
 ### 复制地图文件
 
 ```bash
-cp my_map.* ~/jdbot_ws/jdbot-k1-ros2/jdbot_navigation/map/
+cp my_map.* ~/jdbot_ws/jdbot-k3-ros2/jdbot_navigation/map/
 cd ~/jdbot_ws
 colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release --packages-select jdbot_navigation
 ```
@@ -60,7 +60,7 @@ colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release --packages-select jdbot_nav
 ### 启动底盘
 
 ```bash
-ros2 launch jdbot_base_bringup start_control_diffcar_esp32_c6.launch.py publish_tf:=false odom_topic:=odom_base wheel_base:=0.169 wheel_diameter:=0.065 min_angular_speed:=0.05 min_linear_speed:=0.01 use_cpp:=true
+ros2 launch jdbot_base_bringup start_control_esp32_c6.launch.py publish_tf:=false odom_topic:=odom_base wheel_base:=0.169 wheel_diameter:=0.065 min_angular_speed:=0.05 min_linear_speed:=0.01 use_cpp:=true
 ```
 
 ### 启动雷达

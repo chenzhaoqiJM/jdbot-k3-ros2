@@ -7,7 +7,7 @@ liblttng-ust-dev libgpiod-dev ros-humble-camera-info-manager ros-humble-slam-too
 ros-humble-cartographer ros-humble-cartographer-ros ros-humble-nav2* 'ros-humble-rtabmap*' \
 ros-humble-aruco-markers-msgs ros-humble-realsense2-camera ros-dev-tools ros-humble-desktop \
 udev git cmake ninja-build build-essential patchelf libboost-serialization-dev libssl-dev libsuitesparse-dev \
-libglew-dev libepoxy-dev libx11-dev libwayland-dev libjpeg-dev libpng-dev libtiff-dev wget \
+libglew-dev libepoxy-dev libjpeg-dev libpng-dev libtiff-dev wget \
 libeigen3-dev opencv-spacemit=4.14.0-2bb4
 ```
 
