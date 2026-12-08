@@ -16,6 +16,12 @@ endif()
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# 使用系统依赖，避免选中 ortools_vendor 内的版本。
+set(absl_DIR "/usr/lib/${CMAKE_LIBRARY_ARCHITECTURE}/cmake/absl")
+set(Eigen3_DIR "/usr/share/eigen3/cmake")
+find_package(absl CONFIG REQUIRED)
+find_package(Eigen3 CONFIG REQUIRED)
+
 find_package(ament_cmake REQUIRED)
 find_package(cartographer REQUIRED)
 find_package(cartographer_ros REQUIRED)
