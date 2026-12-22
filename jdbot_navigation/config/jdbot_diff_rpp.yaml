@@ -1,0 +1,465 @@
+# JDBot K1 · RPP 独立调参文件
+# 初始参数来自 experiments/track_20261219/rpp_track.yaml，实验快照留作对照。
+# 路径跟踪参数见 controller_server.FollowPath，速度和加减速限制见 velocity_smoother。
+
+amcl:
+  ros__parameters:
+    # 运动噪声（针对速度 <2 m/s 的小型差速车）
+    alpha1: 0.2
+    alpha2: 0.2
+    alpha3: 0.2
+    alpha4: 0.2
+    alpha5: 0.05
+
+    # TF / frames
+    base_frame_id: "base_footprint"
+    global_frame_id: "map"
+    odom_frame_id: "odom"
+    tf_broadcast: true
+    transform_tolerance: 0.5
+
+    # 激光（匹配 YDLidar X3 Pro: range 0.1 - 12 m, 10 Hz）
+    laser_model_type: "likelihood_field"
+    laser_max_range: 100.0
+    laser_min_range: -1.0
+    laser_likelihood_max_dist: 2.0 # 保留，或可降到 1.5 做更严格匹配
+    max_beams: 80 # 在 60~120 之间选择；80 是折中
+    scan_topic: scan
+    map_topic: map
+
+    # 激光模型权重（初始值）
+    z_hit: 0.5
+    z_rand: 0.5
+    z_short: 0.05
+    z_max: 0.05
+    sigma_hit: 0.2
+
+    # 短距模型
+    lambda_short: 0.1
+
+    # 粒子滤波（对速度 <2 m/s 的室内机器人）
+    max_particles: 2000
+    min_particles: 500
+    pf_err: 0.05
+    pf_z: 0.99
+    resample_interval: 1
+
+    # 更新频率相关（LIDAR 10 Hz）
+    update_min_d: 0.05      # 15 cm 平移才触发一次更新（较灵敏）
+    update_min_a: 0.05      # ≈5.7°（0.1 rad）旋转触发一次更新
+
+    # Beam-skip（遇到玻璃或反射时有用）
+    do_beamskip: false
+    beam_skip_distance: 0.5
+    beam_skip_error_threshold: 0.9
+    beam_skip_threshold: 0.3
+
+    # 恢复（当定位失败时适度扩散粒子）
+    recovery_alpha_fast: 0.1
+    recovery_alpha_slow: 0.01
+
+    # 其他
+    robot_model_type: "nav2_amcl::DifferentialMotionModel"
+    save_pose_rate: 0.5
+
+    set_initial_pose: true
+    always_reset_initial_pose: false
+    first_map_only: false
+    initial_pose:
+      x: 0.0
+      y: 0.0
+      z: 0.0
+      yaw: 0.0
+
+bt_navigator:
+  ros__parameters:
+    use_sim_time: False
+    global_frame: map
+    robot_base_frame: base_footprint
+    transform_tolerance: 0.5
+    filter_duration: 0.3
+    odom_topic: /odom
+    bt_loop_duration: 10
+    default_server_timeout: 20
+    wait_for_service_timeout: 1000
+    plugin_lib_names:
+      - nav2_compute_path_to_pose_action_bt_node
+      - nav2_compute_path_through_poses_action_bt_node
+      - nav2_smooth_path_action_bt_node
+      - nav2_follow_path_action_bt_node
+      - nav2_spin_action_bt_node
+      - nav2_wait_action_bt_node
+      - nav2_assisted_teleop_action_bt_node
+      - nav2_back_up_action_bt_node
+      - nav2_drive_on_heading_bt_node
+      - nav2_clear_costmap_service_bt_node
+      - nav2_is_stuck_condition_bt_node
+      - nav2_goal_reached_condition_bt_node
+      - nav2_goal_updated_condition_bt_node
+      - nav2_globally_updated_goal_condition_bt_node
+      - nav2_is_path_valid_condition_bt_node
+      - nav2_initial_pose_received_condition_bt_node
+      - nav2_reinitialize_global_localization_service_bt_node
+      - nav2_rate_controller_bt_node
+      - nav2_distance_controller_bt_node
+      - nav2_speed_controller_bt_node
+      - nav2_truncate_path_action_bt_node
+      - nav2_truncate_path_local_action_bt_node
+      - nav2_goal_updater_node_bt_node
+      - nav2_recovery_node_bt_node
+      - nav2_pipeline_sequence_bt_node
+      - nav2_round_robin_node_bt_node
+      - nav2_transform_available_condition_bt_node
+      - nav2_time_expired_condition_bt_node
+      - nav2_path_expiring_timer_condition
+      - nav2_distance_traveled_condition_bt_node
+      - nav2_single_trigger_bt_node
+      - nav2_goal_updated_controller_bt_node
+      - nav2_is_battery_low_condition_bt_node
+      - nav2_navigate_through_poses_action_bt_node
+      - nav2_navigate_to_pose_action_bt_node
+      - nav2_remove_passed_goals_action_bt_node
+      - nav2_planner_selector_bt_node
+      - nav2_controller_selector_bt_node
+      - nav2_goal_checker_selector_bt_node
+      - nav2_controller_cancel_bt_node
+      - nav2_path_longer_on_approach_bt_node
+      - nav2_wait_cancel_bt_node
+      - nav2_spin_cancel_bt_node
+      - nav2_back_up_cancel_bt_node
+      - nav2_assisted_teleop_cancel_bt_node
+      - nav2_drive_on_heading_cancel_bt_node
+      - nav2_is_battery_charging_condition_bt_node
+
+docking_server:
+  ros__parameters:
+    dock_plugins: ['nova_carter_dock']
+    nova_carter_dock:
+      plugin: 'opennav_docking::SimpleChargingDock'
+    docks: ['home_dock','flex_dock1', 'flex_dock2']
+    home_dock:
+      type: 'nova_carter_dock'
+      frame: map
+      pose: [0.0, 0.0, 0.0]
+    flex_dock1:
+      type: 'nova_carter_dock'
+      frame: map
+      pose: [10.0, 10.0, 0.0]
+    flex_dock2:
+      type: 'nova_carter_dock'
+      frame: map
+      pose: [30.0, 30.0, 0.0]
+    enable_stamped_cmd_vel: false
+
+controller_server:
+  ros__parameters:
+    use_sim_time: False
+    controller_frequency: 20.0
+    # 过滤里程计速度噪声，不是下发速度下限；保留 0.01 m/s 的实际低速反馈
+    min_x_velocity_threshold: 0.001
+    min_y_velocity_threshold: 0.0
+    min_theta_velocity_threshold: 0.001
+    odom_topic: odom
+    progress_checker_plugin: "progress_checker"
+    goal_checker_plugins: ["goal_checker"]
+    controller_plugins: ["FollowPath"]
+
+    progress_checker:
+      plugin: "nav2_controller::SimpleProgressChecker"
+      required_movement_radius: 0.2
+      movement_time_allowance: 10.0
+    goal_checker:
+      plugin: "nav2_controller::SimpleGoalChecker"
+      xy_goal_tolerance: 0.07
+      yaw_goal_tolerance: 0.2
+      stateful: True
+    FollowPath:
+      plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"  # 路径跟随控制器插件类型；调参：通常保持不变
+      desired_linear_vel: 0.42  # 期望线速度，单位：米/秒；调参：运行不稳或环境狭窄时减小
+      lookahead_dist: 0.46  # 固定前视距离（米），降低直段小幅定位变化引起的方向修正
+      # 以下三个缩放参数仅在 use_velocity_scaled_lookahead_dist 为 true 时生效。
+      min_lookahead_dist: 0.3  # 速度缩放前视距离的最小值，单位：米；调参：低速转弯不及时可减小
+      max_lookahead_dist: 0.46  # 速度缩放前视距离的最大值，单位：米；调参：高速振荡可增大，切弯明显可减小
+      lookahead_time: 1.1  # 按当前速度计算前视距离时使用的前视时间，单位：秒；调参：增大更平滑，减小更贴合路径
+      rotate_to_heading_angular_vel: 0.4  # 原地对准的目标角速度，单位：rad/s；实测起转至少 0.14，使用 0.4 留出余量
+      transform_tolerance: 0.2  # 坐标变换允许的最大时间容差，单位：秒；调参：TF偶发延迟可适当增大
+      use_velocity_scaled_lookahead_dist: false  # 使用固定前视距离，减少速度反馈滞后对前视距离的影响
+      min_approach_linear_velocity: 0.01  # 接近目标点的最小线速度，单位：m/s；匹配底盘实测最低线速度
+      approach_velocity_scaling_dist: 0.6  # 距离目标点多远时开始降低接近速度，单位：米；调参：到点过冲时增大
+      use_collision_detection: true  # 是否启用前向轨迹碰撞检测；调参：为安全起见建议开启
+      max_allowed_time_to_collision_up_to_carrot: 1.0  # 沿前视点方向检测碰撞的最长预测时间，单位：秒；调参：增大更保守，误停频繁可减小
+      use_regulated_linear_velocity_scaling: true  # 是否根据路径曲率降低线速度；调参：急弯较多时建议开启
+      use_cost_regulated_linear_velocity_scaling: true  # 是否根据代价地图中的障碍物代价降低线速度；调参：狭窄或动态环境建议开启
+      regulated_linear_scaling_min_radius: 0.55  # 开始按曲率调速的最小转弯半径阈值，单位：米；调参：希望更早在弯道减速时增大
+      regulated_linear_scaling_min_speed: 0.1  # 曲率调速后的最低线速度，单位：米/秒；调参：转弯不稳时减小，易停滞时增大
+      use_rotate_to_heading: true  # 是否在路径方向偏差较大时先原地旋转对齐；调参：差速底盘通常建议开启
+      rotate_to_heading_min_angle: 0.7  # 触发原地旋转对齐的最小角度差，单位：弧度；调参：频繁原地旋转时增大
+      # Humble RPP 从里程计速度限制每帧增量：6.0 / 20 Hz = 0.3 rad/s，避免静止时卡在起转死区
+      # 后级 OPEN_LOOP velocity_smoother 仍以 1.45 rad/s² 平滑角速度；改变控制频率时需一起复核
+      max_angular_accel: 6.0
+      max_robot_pose_search_dist: 3.0  # 在全局路径上搜索机器人最近点的最大距离，单位：米；调参：长路径定位搜索失败时增大
+      use_interpolation: true  # 是否对路径点进行插值以获得更精确的前视点；调参：路径点稀疏时建议开启
+      cost_scaling_dist: 0.1  # 障碍物代价调速生效的最大距离，单位：米；调参：希望更早避障减速时增大
+      cost_scaling_gain: 0.8  # 障碍物代价对线速度缩放的增益系数；调参：靠近障碍物过慢时增大，过快时减小
+      inflation_cost_scaling_factor: 8.0  # 用于反推障碍物距离的代价地图膨胀衰减系数；调参：应与局部代价地图的膨胀系数一致
+      goal_dist_tol: 0.08  # 控制器判断到达目标点的距离容差，单位：米；调参：到点困难时增大，精度不足时减小
+      allow_reversing: false  # 是否允许机器人通过倒车来跟随路径；调参：仅在规划器生成倒车路径时开启
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      update_frequency: 5.0
+      publish_frequency: 5.0
+      global_frame: odom
+      robot_base_frame: base_footprint
+      rolling_window: true
+      # width: 3
+      # height: 3
+      resolution: 0.05
+      # footprint: "[ [-0.16, -0.12], [-0.16, 0.12], [0.16, 0.12], [0.16, -0.12] ]"
+      robot_radius: 0.15
+      plugins: ["obstacle_layer", "inflation_layer"]
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        inflation_radius: 0.2
+        cost_scaling_factor: 8.0
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        observation_sources: scan
+        scan:
+          topic: /scan
+          max_obstacle_height: 2.0
+          clearing: true
+          marking: true
+          data_type: "LaserScan"
+          raytrace_max_range: 13.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 5.0
+          obstacle_min_range: 0.10
+      static_layer:
+        map_subscribe_transient_local: true
+      always_send_full_costmap: true
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      update_frequency: 5.0
+      publish_frequency: 5.0
+      global_frame: map
+      robot_base_frame: base_footprint
+      transform_tolerance: 0.5
+      # footprint: "[ [-0.16, -0.12], [-0.16, 0.12], [0.16, 0.12], [0.16, -0.12] ]"
+      robot_radius: 0.15
+      resolution: 0.05
+      track_unknown_space: true
+      plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
+      obstacle_layer:
+        plugin: "nav2_costmap_2d::ObstacleLayer"
+        enabled: true
+        observation_sources: scan
+        scan:
+          topic: /scan
+          max_obstacle_height: 2.0
+          clearing: true
+          marking: true
+          data_type: "LaserScan"
+          raytrace_max_range: 13.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 4.0
+          obstacle_min_range: 0.10
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: true
+        transform_tolerance: 0.1
+      inflation_layer:
+        plugin: "nav2_costmap_2d::InflationLayer"
+        inflation_radius: 0.5
+        cost_scaling_factor: 5.0
+      always_send_full_costmap: true
+
+map_server:
+  ros__parameters:
+    yaml_filename: "map.yaml"
+
+map_saver:
+  ros__parameters:
+    save_map_timeout: 5.0
+    free_thresh_default: 0.25
+    occupied_thresh_default: 0.65
+    map_subscribe_transient_local: true
+
+planner_server:
+  ros__parameters:
+    use_sim_time: False
+    expected_planner_frequency: 2.0
+    planner_plugins: ["GridBased"]
+
+    GridBased:
+      plugin: "jdbot_straight_planner/StraightPlanner"
+      # 下列距离单位均为米，净空按车身中心计算。直线、圆弧和路径复用使用较严格的净空。
+      straight_clearance: 0.38
+      minimum_clearance: 0.20  # 原始 Smac 窄段的净空下限，至少为车体外接半径
+      corner_radius: 0.65  # 目标圆弧半径，受两侧路段长度和净空限制
+      reuse_max_offset: 0.06  # 偏离旧路径小于此值才可复用，0 关闭复用
+      reuse_shortcut_gain: 0.20  # 恢复直通且能缩短超过此距离时切换到直线
+      tolerance: 0.25
+      downsample_costmap: false
+      allow_unknown: false
+      max_iterations: 1000000
+      max_on_approach_iterations: 1000
+      max_planning_time: 2.0
+      cost_travel_multiplier: 2.0
+      use_final_approach_orientation: false
+
+      smoother:
+        max_iterations: 1000
+        w_smooth: 0.3
+        w_data: 0.2
+        tolerance: 1.0e-10
+        do_refinement: true
+        refinement_num: 2
+
+behavior_server:
+  ros__parameters:
+    local_costmap_topic: local_costmap/costmap_raw
+    local_footprint_topic: local_costmap/published_footprint
+    global_costmap_topic: global_costmap/costmap_raw
+    global_footprint_topic: global_costmap/published_footprint
+    cycle_frequency: 10.0
+    behavior_plugins: ["spin", "backup", "drive_on_heading", "wait", "assisted_teleop"]
+    spin:
+      plugin: "nav2_behaviors/Spin" # In Iron and older versions, "/" was used instead of "::"
+    backup:
+      plugin: "nav2_behaviors/BackUp" # In Iron and older versions, "/" was used instead of "::"
+    drive_on_heading:
+      plugin: "nav2_behaviors/DriveOnHeading" # In Iron and older versions, "/" was used instead of "::"
+    wait:
+      plugin: "nav2_behaviors/Wait" # In Iron and older versions, "/" was used instead of "::"
+    assisted_teleop:
+      plugin: "nav2_behaviors/AssistedTeleop" # In Iron and older versions, "/" was used instead of "::"
+    local_frame: odom
+    global_frame: map
+    robot_base_frame: base_footprint
+    transform_timeout: 0.1
+    simulate_ahead_time: 2.0
+    max_rotational_vel: 0.4  # 恢复行为 Spin 的最大角速度，单位：rad/s
+    min_rotational_vel: 0.3  # 恢复行为 Spin 的最低角速度，高于实测起转门槛
+    rotational_acc_lim: 3.2
+    enable_stamped_cmd_vel: false
+
+waypoint_follower:
+  ros__parameters:
+    loop_rate: 20
+    stop_on_failure: false
+    waypoint_task_executor_plugin: "wait_at_waypoint"
+    wait_at_waypoint:
+      plugin: "nav2_waypoint_follower::WaitAtWaypoint"
+      enabled: true
+      waypoint_pause_duration: 200
+
+collision_monitor:
+  ros__parameters:
+    base_frame_id: "base_footprint"
+    odom_frame_id: "odom"
+    cmd_vel_in_topic: "cmd_vel_smoothed"
+    cmd_vel_out_topic: "cmd_vel"
+    state_topic: "collision_monitor_state"
+    transform_tolerance: 0.5
+    source_timeout: 5.0
+    base_shift_correction: true
+    stop_pub_timeout: 2.0
+    enable_stamped_cmd_vel: false
+    use_realtime_priority: false
+    polygons: ["PolygonStop", "PolygonSlow", "FootprintApproach"]
+    PolygonStop:
+      type: "circle"
+      radius: 0.1
+      action_type: "stop"
+      min_points: 4
+      visualize: true
+      polygon_pub_topic: "polygon_stop"
+      enabled: true
+    PolygonSlow:
+      type: "polygon"
+      points: "[[0.1, 0.1], [0.1, -0.1], [-0.1, -0.1], [-0.1, 0.1]]"
+      action_type: "slowdown"
+      min_points: 4
+      slowdown_ratio: 0.3
+      visualize: true
+      polygon_pub_topic: "polygon_slowdown"
+      enabled: true
+    PolygonLimit:
+      type: "polygon"
+      points: "[[0.1, 0.1], [0.1, -0.1], [-0.1, -0.1], [-0.1, 0.1]]"
+      action_type: "limit"
+      min_points: 4
+      linear_limit: 0.4
+      angular_limit: 0.5
+      visualize: true
+      polygon_pub_topic: "polygon_limit"
+      enabled: true
+    FootprintApproach:
+      type: "polygon"
+      action_type: "approach"
+      footprint_topic: "/local_costmap/published_footprint"
+      time_before_collision: 2.0
+      simulation_time_step: 0.02
+      min_points: 6
+      visualize: False
+      enabled: true
+    VelocityPolygonStop:
+      type: "velocity_polygon"
+      action_type: "stop"
+      min_points: 6
+      visualize: true
+      enabled: False
+      polygon_pub_topic: "velocity_polygon_stop"
+      velocity_polygons: ["rotation", "translation_forward", "translation_backward", "stopped"]
+      holonomic: false
+      rotation:
+        points: "[[0.3, 0.3], [0.3, -0.3], [-0.3, -0.3], [-0.3, 0.3]]"
+        linear_min: 0.0
+        linear_max: 0.05
+        theta_min: -1.0
+        theta_max: 1.0
+      translation_forward:
+        points: "[[0.35, 0.3], [0.35, -0.3], [-0.2, -0.3], [-0.2, 0.3]]"
+        linear_min: 0.0
+        linear_max: 1.0
+        theta_min: -1.0
+        theta_max: 1.0
+      translation_backward:
+        points: "[[0.2, 0.3], [0.2, -0.3], [-0.35, -0.3], [-0.35, 0.3]]"
+        linear_min: -1.0
+        linear_max: 0.0
+        theta_min: -1.0
+        theta_max: 1.0
+      stopped:
+        points: "[[0.25, 0.25], [0.25, -0.25], [-0.25, -0.25], [-0.25, 0.25]]"
+        linear_min: -1.0
+        linear_max: 1.0
+        theta_min: -1.0
+        theta_max: 1.0
+    observation_sources: ["scan"]
+    scan:
+      source_timeout: 0.2
+      type: "scan"
+      topic: "/scan"
+      enabled: true
+
+velocity_smoother:
+  ros__parameters:
+    smoothing_frequency: 20.0
+    scale_velocities: false
+    feedback: "OPEN_LOOP"
+    max_velocity: [0.42, 0.0, 1.15]
+    min_velocity: [0.0, 0.0, -1.15]  # 平滑器禁用负线速度，保留双向旋转
+    deadband_velocity: [0.0, 0.0, 0.03]  # 过滤微小转向，避免底盘把微调放大到 0.05 rad/s
+    velocity_timeout: 1.0
+    max_accel: [0.65, 0.0, 1.45]
+    max_decel: [-0.8, 0.0, -1.45]
+    odom_topic: "odom"
+    odom_duration: 0.1
+    use_realtime_priority: false
+    enable_stamped_cmd_vel: false
