@@ -1,0 +1,193 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1640" height="1180" viewBox="0 0 1640 1180" xml:lang="zh-CN">
+<title>当前雷达角度定义</title><desc>ESP32-C6 底盘配置。雷达的零度朝向车尾，正九十度指向车身右侧。</desc>
+<rect x="0" y="0" width="1640" height="1180" rx="0" fill="#FFFFFF" />
+<rect x="0" y="0" width="1640" height="9" rx="0" fill="#007463" />
+<text x="65.00" y="58.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="21" fill="#007463" text-anchor="start">JDBOT     /     YDLIDAR   S2PRO</text>
+<text x="1575.00" y="58.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="600" font-size="20" fill="#50687C" text-anchor="end">ROS 2    /    01   —   02</text>
+<text x="62.00" y="126.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="49" fill="#122B42" text-anchor="start">当前雷达角度定义</text>
+<text x="65.00" y="176.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="400" font-size="25" fill="#50687C" text-anchor="start">从上往下看，车头朝上。以雷达中心为原点，从蓝色 +X 轴起算，逆时针为正，顺时针为负。</text>
+<line x1="65.00" y1="205.00" x2="1575.00" y2="205.00" stroke="#DBE5EA" stroke-width="2" stroke-linecap="round" />
+<circle cx="467" cy="650" r="312" fill="#F6F9FC" stroke="#A6BDD1" stroke-width="2"/>
+<circle cx="467" cy="650" r="102.96" fill="none" stroke="#DBE5EA" stroke-width="1.5"/>
+<circle cx="467" cy="650" r="205.92" fill="none" stroke="#DBE5EA" stroke-width="1.5"/>
+<line x1="467.00" y1="650.00" x2="467.00" y2="341.00" stroke="#C7D6E1" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 7"/>
+<line x1="467.00" y1="353.00" x2="467.00" y2="338.00" stroke="#50687C" stroke-width="2.6" stroke-linecap="round" />
+<line x1="440.33" y1="345.16" x2="439.81" y2="339.19" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="413.86" y1="348.65" x2="412.82" y2="342.74" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="387.80" y1="354.43" x2="386.25" y2="348.63" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="362.34" y1="362.45" x2="360.29" y2="356.82" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="337.68" y1="372.67" x2="335.14" y2="367.23" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="467.00" y1="650.00" x2="312.50" y2="382.40" stroke="#C7D6E1" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 7"/>
+<line x1="318.50" y1="392.79" x2="311.00" y2="379.80" stroke="#50687C" stroke-width="2.6" stroke-linecap="round" />
+<line x1="291.49" y1="399.34" x2="288.04" y2="394.42" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="270.31" y1="415.59" x2="266.45" y2="410.99" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="250.63" y1="433.63" x2="246.38" y2="429.38" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="232.59" y1="453.31" x2="227.99" y2="449.45" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="216.34" y1="474.49" x2="211.42" y2="471.04" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="467.00" y1="650.00" x2="199.40" y2="495.50" stroke="#C7D6E1" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 7"/>
+<line x1="209.79" y1="501.50" x2="196.80" y2="494.00" stroke="#50687C" stroke-width="2.6" stroke-linecap="round" />
+<line x1="189.67" y1="520.68" x2="184.23" y2="518.14" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="179.45" y1="545.34" x2="173.82" y2="543.29" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="171.43" y1="570.80" x2="165.63" y2="569.25" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="165.65" y1="596.86" x2="159.74" y2="595.82" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="162.16" y1="623.33" x2="156.19" y2="622.81" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="467.00" y1="650.00" x2="158.00" y2="650.00" stroke="#C7D6E1" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 7"/>
+<line x1="170.00" y1="650.00" x2="155.00" y2="650.00" stroke="#50687C" stroke-width="2.6" stroke-linecap="round" />
+<line x1="162.16" y1="676.67" x2="156.19" y2="677.19" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="165.65" y1="703.14" x2="159.74" y2="704.18" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="171.43" y1="729.20" x2="165.63" y2="730.75" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="179.45" y1="754.66" x2="173.82" y2="756.71" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="189.67" y1="779.32" x2="184.23" y2="781.86" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="467.00" y1="650.00" x2="199.40" y2="804.50" stroke="#C7D6E1" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 7"/>
+<line x1="209.79" y1="798.50" x2="196.80" y2="806.00" stroke="#50687C" stroke-width="2.6" stroke-linecap="round" />
+<line x1="216.34" y1="825.51" x2="211.42" y2="828.96" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="232.59" y1="846.69" x2="227.99" y2="850.55" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="250.63" y1="866.37" x2="246.38" y2="870.62" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="270.31" y1="884.41" x2="266.45" y2="889.01" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="291.49" y1="900.66" x2="288.04" y2="905.58" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="467.00" y1="650.00" x2="312.50" y2="917.60" stroke="#C7D6E1" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 7"/>
+<line x1="318.50" y1="907.21" x2="311.00" y2="920.20" stroke="#50687C" stroke-width="2.6" stroke-linecap="round" />
+<line x1="337.68" y1="927.33" x2="335.14" y2="932.77" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="362.34" y1="937.55" x2="360.29" y2="943.18" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="387.80" y1="945.57" x2="386.25" y2="951.37" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="413.86" y1="951.35" x2="412.82" y2="957.26" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="440.33" y1="954.84" x2="439.81" y2="960.81" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="467.00" y1="650.00" x2="467.00" y2="959.00" stroke="#C7D6E1" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 7"/>
+<line x1="467.00" y1="947.00" x2="467.00" y2="962.00" stroke="#50687C" stroke-width="2.6" stroke-linecap="round" />
+<line x1="493.67" y1="954.84" x2="494.19" y2="960.81" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="520.14" y1="951.35" x2="521.18" y2="957.26" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="546.20" y1="945.57" x2="547.75" y2="951.37" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="571.66" y1="937.55" x2="573.71" y2="943.18" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="596.32" y1="927.33" x2="598.86" y2="932.77" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="467.00" y1="650.00" x2="621.50" y2="917.60" stroke="#C7D6E1" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 7"/>
+<line x1="615.50" y1="907.21" x2="623.00" y2="920.20" stroke="#50687C" stroke-width="2.6" stroke-linecap="round" />
+<line x1="642.51" y1="900.66" x2="645.96" y2="905.58" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="663.69" y1="884.41" x2="667.55" y2="889.01" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="683.37" y1="866.37" x2="687.62" y2="870.62" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="701.41" y1="846.69" x2="706.01" y2="850.55" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="717.66" y1="825.51" x2="722.58" y2="828.96" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="467.00" y1="650.00" x2="734.60" y2="804.50" stroke="#C7D6E1" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 7"/>
+<line x1="724.21" y1="798.50" x2="737.20" y2="806.00" stroke="#50687C" stroke-width="2.6" stroke-linecap="round" />
+<line x1="744.33" y1="779.32" x2="749.77" y2="781.86" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="754.55" y1="754.66" x2="760.18" y2="756.71" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="762.57" y1="729.20" x2="768.37" y2="730.75" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="768.35" y1="703.14" x2="774.26" y2="704.18" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="771.84" y1="676.67" x2="777.81" y2="677.19" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="467.00" y1="650.00" x2="776.00" y2="650.00" stroke="#C7D6E1" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 7"/>
+<line x1="764.00" y1="650.00" x2="779.00" y2="650.00" stroke="#50687C" stroke-width="2.6" stroke-linecap="round" />
+<line x1="771.84" y1="623.33" x2="777.81" y2="622.81" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="768.35" y1="596.86" x2="774.26" y2="595.82" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="762.57" y1="570.80" x2="768.37" y2="569.25" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="754.55" y1="545.34" x2="760.18" y2="543.29" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="744.33" y1="520.68" x2="749.77" y2="518.14" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="467.00" y1="650.00" x2="734.60" y2="495.50" stroke="#C7D6E1" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 7"/>
+<line x1="724.21" y1="501.50" x2="737.20" y2="494.00" stroke="#50687C" stroke-width="2.6" stroke-linecap="round" />
+<line x1="717.66" y1="474.49" x2="722.58" y2="471.04" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="701.41" y1="453.31" x2="706.01" y2="449.45" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="683.37" y1="433.63" x2="687.62" y2="429.38" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="663.69" y1="415.59" x2="667.55" y2="410.99" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="642.51" y1="399.34" x2="645.96" y2="394.42" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="467.00" y1="650.00" x2="621.50" y2="382.40" stroke="#C7D6E1" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="5 7"/>
+<line x1="615.50" y1="392.79" x2="623.00" y2="379.80" stroke="#50687C" stroke-width="2.6" stroke-linecap="round" />
+<line x1="596.32" y1="372.67" x2="598.86" y2="367.23" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="571.66" y1="362.45" x2="573.71" y2="356.82" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="546.20" y1="354.43" x2="547.75" y2="348.63" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="520.14" y1="348.65" x2="521.18" y2="342.74" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<line x1="493.67" y1="345.16" x2="494.19" y2="339.19" stroke="#9AB0C0" stroke-width="1.4" stroke-linecap="round" />
+<g transform="translate(467 650) scale(1)">
+<rect x="-113" y="43" width="32" height="96" rx="10" fill="#122B42" />
+<line x1="-107.00" y1="54.00" x2="-87.00" y2="54.00" stroke="#486076" stroke-width="3" stroke-linecap="round" />
+<line x1="-107.00" y1="68.00" x2="-87.00" y2="68.00" stroke="#486076" stroke-width="3" stroke-linecap="round" />
+<line x1="-107.00" y1="82.00" x2="-87.00" y2="82.00" stroke="#486076" stroke-width="3" stroke-linecap="round" />
+<line x1="-107.00" y1="96.00" x2="-87.00" y2="96.00" stroke="#486076" stroke-width="3" stroke-linecap="round" />
+<line x1="-107.00" y1="110.00" x2="-87.00" y2="110.00" stroke="#486076" stroke-width="3" stroke-linecap="round" />
+<line x1="-107.00" y1="124.00" x2="-87.00" y2="124.00" stroke="#486076" stroke-width="3" stroke-linecap="round" />
+<rect x="81" y="43" width="32" height="96" rx="10" fill="#122B42" />
+<line x1="87.00" y1="54.00" x2="107.00" y2="54.00" stroke="#486076" stroke-width="3" stroke-linecap="round" />
+<line x1="87.00" y1="68.00" x2="107.00" y2="68.00" stroke="#486076" stroke-width="3" stroke-linecap="round" />
+<line x1="87.00" y1="82.00" x2="107.00" y2="82.00" stroke="#486076" stroke-width="3" stroke-linecap="round" />
+<line x1="87.00" y1="96.00" x2="107.00" y2="96.00" stroke="#486076" stroke-width="3" stroke-linecap="round" />
+<line x1="87.00" y1="110.00" x2="107.00" y2="110.00" stroke="#486076" stroke-width="3" stroke-linecap="round" />
+<line x1="87.00" y1="124.00" x2="107.00" y2="124.00" stroke="#486076" stroke-width="3" stroke-linecap="round" />
+<rect x="-87" y="13" width="174" height="183" rx="17" fill="#FFE58B" stroke="#CBA231" stroke-width="2.5"/>
+<rect x="-76" y="24" width="152" height="160" rx="11" fill="#FFEFAD" />
+<circle cx="-62" cy="37" r="5" fill="#F8D865" stroke="#997A33" stroke-width="1.7"/>
+<circle cx="-62" cy="171" r="5" fill="#F8D865" stroke="#997A33" stroke-width="1.7"/>
+<rect x="-64" y="180" width="30" height="5" rx="2" fill="#D1A535" />
+<circle cx="62" cy="37" r="5" fill="#F8D865" stroke="#997A33" stroke-width="1.7"/>
+<circle cx="62" cy="171" r="5" fill="#F8D865" stroke="#997A33" stroke-width="1.7"/>
+<rect x="34" y="180" width="30" height="5" rx="2" fill="#D1A535" />
+<line x1="-27.00" y1="148.00" x2="27.00" y2="148.00" stroke="#D6B24B" stroke-width="3" stroke-linecap="round" />
+<line x1="-27.00" y1="157.00" x2="27.00" y2="157.00" stroke="#D6B24B" stroke-width="3" stroke-linecap="round" />
+<line x1="-27.00" y1="166.00" x2="27.00" y2="166.00" stroke="#D6B24B" stroke-width="3" stroke-linecap="round" />
+<circle cx="0" cy="0" r="46" fill="#122B42" stroke="#FFFFFF" stroke-width="4"/>
+<circle cx="0" cy="0" r="37" fill="#29465F" stroke="#658197" stroke-width="2"/>
+</g>
+<polyline points="467.00,650.00 456.11,961.81 458.53,961.89 460.95,961.94 463.37,961.98 465.79,962.00 468.21,962.00 470.63,961.98 473.05,961.94 475.47,961.89 477.89,961.81 480.31,961.72 482.72,961.60 485.14,961.47 487.56,961.32 489.97,961.15 492.38,960.97 494.80,960.76 497.20,960.53 499.61,960.29 502.02,960.03 504.42,959.75 506.82,959.45 509.22,959.13 511.62,958.79 514.01,958.44 516.41,958.06 518.79,957.67 521.18,957.26 523.56,956.83 525.94,956.38 528.31,955.92 530.68,955.43 533.05,954.93 535.41,954.41 537.77,953.87 540.13,953.31 542.48,952.73 544.83,952.14 547.17,951.52 549.50,950.89 551.83,950.24 554.16,949.58 556.48,948.89 558.80,948.19 561.11,947.47 563.41,946.73 565.71,945.97 568.00,945.20 570.29,944.41 572.57,943.60 574.85,942.77 577.11,941.92 579.38,941.06 581.63,940.18 583.88,939.28 586.12,938.37 588.35,937.43 590.58,936.48 592.80,935.52 595.01,934.53 597.21,933.53 599.41,932.51 601.59,931.48 603.77,930.42 605.94,929.35 608.11,928.27 610.26,927.17 612.41,926.05 614.54,924.91 616.67,923.76 618.79,922.59 620.90,921.40 623.00,920.20 467.00,650.00" fill="#FF852B" stroke="none" stroke-width="0" stroke-linejoin="round" stroke-linecap="round" fill-opacity=".42"/>
+<line x1="467.00" y1="650.00" x2="456.11" y2="961.81" stroke="#BA430B" stroke-width="2" stroke-linecap="round" />
+<line x1="467.00" y1="650.00" x2="623.00" y2="920.20" stroke="#BA430B" stroke-width="2" stroke-linecap="round" />
+<polyline points="456.11,961.81 458.53,961.89 460.95,961.94 463.37,961.98 465.79,962.00 468.21,962.00 470.63,961.98 473.05,961.94 475.47,961.89 477.89,961.81 480.31,961.72 482.72,961.60 485.14,961.47 487.56,961.32 489.97,961.15 492.38,960.97 494.80,960.76 497.20,960.53 499.61,960.29 502.02,960.03 504.42,959.75 506.82,959.45 509.22,959.13 511.62,958.79 514.01,958.44 516.41,958.06 518.79,957.67 521.18,957.26 523.56,956.83 525.94,956.38 528.31,955.92 530.68,955.43 533.05,954.93 535.41,954.41 537.77,953.87 540.13,953.31 542.48,952.73 544.83,952.14 547.17,951.52 549.50,950.89 551.83,950.24 554.16,949.58 556.48,948.89 558.80,948.19 561.11,947.47 563.41,946.73 565.71,945.97 568.00,945.20 570.29,944.41 572.57,943.60 574.85,942.77 577.11,941.92 579.38,941.06 581.63,940.18 583.88,939.28 586.12,938.37 588.35,937.43 590.58,936.48 592.80,935.52 595.01,934.53 597.21,933.53 599.41,932.51 601.59,931.48 603.77,930.42 605.94,929.35 608.11,928.27 610.26,927.17 612.41,926.05 614.54,924.91 616.67,923.76 618.79,922.59 620.90,921.40 623.00,920.20" fill="none" stroke="#BA430B" stroke-width="6" stroke-linejoin="round" stroke-linecap="round" />
+<line x1="467.00" y1="600.00" x2="467.00" y2="357.00" stroke="#1453BE" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="9 8"/>
+<line x1="417.00" y1="650.00" x2="174.00" y2="650.00" stroke="#1453BE" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="9 8"/>
+<line x1="467.00" y1="650.00" x2="467.00" y2="935.18" stroke="#1453BE" stroke-width="5" stroke-linecap="round" />
+<polyline points="476.60,924.00 467.00,944.00 457.40,924.00" fill="#1453BE" stroke="#1453BE" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<line x1="467.00" y1="650.00" x2="752.18" y2="650.00" stroke="#1453BE" stroke-width="5" stroke-linecap="round" />
+<polyline points="741.00,640.40 761.00,650.00 741.00,659.60" fill="#1453BE" stroke="#1453BE" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<polyline points="624.61,831.31 626.23,829.89 627.84,828.46 629.43,827.01 631.01,825.54 632.58,824.06 634.14,822.57 635.68,821.07 637.20,819.55 638.72,818.01 640.22,816.47 641.70,814.91 643.18,813.33 644.63,811.74 646.08,810.15 647.51,808.53 648.92,806.91 650.32,805.27 651.71,803.62 653.08,801.96 654.43,800.28 655.77,798.59 657.10,796.89 658.41,795.18 659.70,793.46 660.98,791.73 662.24,789.98 663.49,788.23 664.72,786.46 665.94,784.68 667.14,782.89 668.32,781.09 669.49,779.28 670.64,777.46 671.78,775.62 672.90,773.78 674.00,771.93 675.08,770.07 676.15,768.20 677.20,766.32 678.24,764.43 679.26,762.53 680.26,760.62 681.24,758.70 682.21,756.78 683.16,754.84 684.09,752.90 685.00,750.95 685.90,748.99 686.78,747.02 687.64,745.05 688.48,743.06 689.31,741.07 690.12,739.08 690.91,737.07 691.68,735.06 692.43,733.04 693.17,731.02 693.88,728.98 694.58,726.95 695.26,724.90 695.93,722.85 696.57,720.80 697.20,718.73 697.80,716.67 698.39,714.59 698.96,712.52 699.51,710.43 700.05,708.35 700.56,706.25 701.06,704.16 701.53,702.05 701.99,699.95" fill="none" stroke="#1453BE" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<polyline points="690.96,713.86 701.99,699.95 705.94,717.25" fill="#1453BE" stroke="#1453BE" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<polyline points="701.08,595.96 700.44,593.24 699.76,590.53 699.05,587.82 698.31,585.13 697.54,582.44 696.74,579.76 695.91,577.09 695.05,574.43 694.15,571.79 693.23,569.15 692.27,566.52 691.28,563.91 690.27,561.30 689.22,558.71 688.14,556.13 687.03,553.56 685.90,551.01 684.73,548.47 683.54,545.94 682.31,543.43 681.06,540.93 679.77,538.45 678.46,535.98 677.12,533.53 675.75,531.09 674.35,528.67 672.93,526.27 671.47,523.88 669.99,521.51 668.48,519.16 666.95,516.82 665.38,514.50 663.79,512.20 662.18,509.92 660.53,507.66 658.86,505.42 657.17,503.20 655.45,500.99 653.70,498.81 651.93,496.65 650.13,494.51 648.31,492.39 646.47,490.29 644.59,488.21 642.70,486.16 640.78,484.12 638.84,482.11 636.88,480.12 634.89,478.16 632.88,476.22 630.84,474.30 628.79,472.41 626.71,470.53 624.61,468.69 622.49,466.87 620.35,465.07 618.19,463.30 616.01,461.55 613.80,459.83 611.58,458.14 609.34,456.47 607.08,454.82 604.80,453.21 602.50,451.62 600.18,450.05 597.84,448.52 595.49,447.01 593.12,445.53 590.73,444.07 588.33,442.65 585.91,441.25 583.47,439.88" fill="none" stroke="#1453BE" stroke-width="4" stroke-linejoin="round" stroke-linecap="round" />
+<polyline points="593.49,454.53 583.47,439.88 601.17,441.23" fill="#1453BE" stroke="#1453BE" stroke-width="1" stroke-linejoin="round" stroke-linecap="round" />
+<text x="644.00" y="717.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="21" fill="#1453BE" text-anchor="middle">正角度</text>
+<text x="511.00" y="907.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="20" fill="#1453BE" text-anchor="middle">+X</text>
+<text x="720.00" y="634.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="20" fill="#1453BE" text-anchor="middle">+Y</text>
+<circle cx="467" cy="650" r="8" fill="#FFFFFF" stroke="#1453BE" stroke-width="3"/>
+<text x="467.00" y="309.55" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="33" fill="#1453BE" text-anchor="middle">±180°</text>
+<text x="289.00" y="350.09" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="500" font-size="24" fill="#50687C" text-anchor="middle">−150°</text>
+<text x="158.69" y="480.40" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="500" font-size="24" fill="#50687C" text-anchor="middle">−120°</text>
+<text x="88.00" y="661.55" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="33" fill="#1453BE" text-anchor="middle">−90°</text>
+<text x="158.69" y="836.40" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="500" font-size="24" fill="#50687C" text-anchor="middle">−60°</text>
+<text x="289.00" y="966.71" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="500" font-size="24" fill="#50687C" text-anchor="middle">−30°</text>
+<text x="467.00" y="1013.55" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="33" fill="#1453BE" text-anchor="middle">0°</text>
+<text x="645.00" y="966.71" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="500" font-size="24" fill="#50687C" text-anchor="middle">+30°</text>
+<text x="775.31" y="836.40" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="500" font-size="24" fill="#50687C" text-anchor="middle">+60°</text>
+<text x="846.00" y="661.55" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="33" fill="#1453BE" text-anchor="middle">+90°</text>
+<text x="775.31" y="480.40" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="500" font-size="24" fill="#50687C" text-anchor="middle">+120°</text>
+<text x="645.00" y="350.09" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="500" font-size="24" fill="#50687C" text-anchor="middle">+150°</text>
+<text x="467.00" y="267.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="26" fill="#007463" text-anchor="middle">车头  ·  车身 +X</text>
+<text x="467.00" y="1073.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="26" fill="#007463" text-anchor="middle">车尾</text>
+<text x="88.00" y="610.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="24" fill="#007463" text-anchor="middle">车左</text>
+<text x="846.00" y="610.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="24" fill="#007463" text-anchor="middle">车右</text>
+<line x1="937.00" y1="245.00" x2="937.00" y2="1061.00" stroke="#DBE5EA" stroke-width="2" stroke-linecap="round" />
+<text x="995.00" y="277.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="30" fill="#122B42" text-anchor="start">base_link  →  laser_link</text>
+<text x="995.00" y="326.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="500" font-size="24" fill="#50687C" text-anchor="start">ESP32-C6    /    yaw = 3.14159 rad ≈ 180°</text>
+<rect x="995" y="360" width="576" height="60" rx="8" fill="#EDF4F7" />
+<text x="1080.00" y="400.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="23" fill="#122B42" text-anchor="middle">车身方向</text>
+<text x="1270.00" y="400.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="23" fill="#007463" text-anchor="middle">车身角度</text>
+<text x="1464.00" y="400.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="23" fill="#1453BE" text-anchor="middle">雷达角度</text>
+<text x="1080.00" y="470.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="600" font-size="26" fill="#122B42" text-anchor="middle">前</text>
+<text x="1270.00" y="470.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="600" font-size="26" fill="#007463" text-anchor="middle">0°</text>
+<text x="1464.00" y="470.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="600" font-size="26" fill="#1453BE" text-anchor="middle">±180°</text>
+<line x1="995.00" y1="491.00" x2="1571.00" y2="491.00" stroke="#DBE5EA" stroke-width="1.5" stroke-linecap="round" />
+<text x="1080.00" y="537.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="600" font-size="26" fill="#122B42" text-anchor="middle">左</text>
+<text x="1270.00" y="537.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="600" font-size="26" fill="#007463" text-anchor="middle">+90°</text>
+<text x="1464.00" y="537.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="600" font-size="26" fill="#1453BE" text-anchor="middle">−90°</text>
+<line x1="995.00" y1="558.00" x2="1571.00" y2="558.00" stroke="#DBE5EA" stroke-width="1.5" stroke-linecap="round" />
+<text x="1080.00" y="604.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="600" font-size="26" fill="#122B42" text-anchor="middle">后</text>
+<text x="1270.00" y="604.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="600" font-size="26" fill="#007463" text-anchor="middle">±180°</text>
+<text x="1464.00" y="604.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="600" font-size="26" fill="#1453BE" text-anchor="middle">0°</text>
+<line x1="995.00" y1="625.00" x2="1571.00" y2="625.00" stroke="#DBE5EA" stroke-width="1.5" stroke-linecap="round" />
+<text x="1080.00" y="671.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="600" font-size="26" fill="#122B42" text-anchor="middle">右</text>
+<text x="1270.00" y="671.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="600" font-size="26" fill="#007463" text-anchor="middle">−90°</text>
+<text x="1464.00" y="671.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="600" font-size="26" fill="#1453BE" text-anchor="middle">+90°</text>
+<line x1="995.00" y1="692.00" x2="1571.00" y2="692.00" stroke="#DBE5EA" stroke-width="1.5" stroke-linecap="round" />
+<rect x="995" y="738" width="576" height="185" rx="14" fill="#FFF3E7" />
+<rect x="995" y="738" width="6" height="185" rx="3" fill="#BA430B" />
+<text x="1022.00" y="783.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="700" font-size="26" fill="#BA430B" text-anchor="start">建议屏蔽区   −2° 到 +30°</text>
+<text x="1022.00" y="840.00" font-family="DejaVu Sans Mono, monospace" font-weight="700" font-size="29" fill="#122B42" text-anchor="start">ignore_array: &quot;-2,30&quot;</text>
+<text x="1022.00" y="889.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="400" font-size="23" fill="#122B42" text-anchor="start">橙色扇区从车尾偏左 2° 延伸到偏右 30°。</text>
+<text x="995.00" y="980.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="500" font-size="24" fill="#122B42" text-anchor="start">当前配置    ignore_array: &quot;&quot;</text>
+<text x="995.00" y="1024.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="400" font-size="23" fill="#50687C" text-anchor="start">参数使用雷达角度，单位为度。</text>
+<text x="995.00" y="1062.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="400" font-size="23" fill="#50687C" text-anchor="start">车身轮廓和雷达位置仅作示意。</text>
+<line x1="65.00" y1="1100.00" x2="1575.00" y2="1100.00" stroke="#DBE5EA" stroke-width="2" stroke-linecap="round" />
+<text x="65.00" y="1149.00" font-family="Noto Sans CJK SC, Microsoft YaHei, sans-serif" font-weight="400" font-size="21" fill="#50687C" text-anchor="start">ydlidar_jdbot.yaml      /      reversion = false      ·      inverted = true      ·      frame_id = laser_link      /      车身角度以车头为 0°</text>
+</svg>
