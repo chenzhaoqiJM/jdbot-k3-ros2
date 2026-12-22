@@ -12,7 +12,7 @@ PC Linux 版本：Ubuntu22.04，ROS2 Humble
 **启动底盘**
 
 ```bash
-ros2 launch jdbot_base_bringup start_control_esp32_c6.launch.py publish_tf:=false odom_topic:=odom_base wheel_base:=0.169 wheel_diameter:=0.065 min_angular_speed:=0.05 min_linear_speed:=0.01 use_cpp:=false  motor1_factor:=1.0 motor2_factor:=1.0
+ros2 launch jdbot_base_bringup start_control_esp32_c6.launch.py publish_tf:=false odom_topic:=odom_base wheel_base:=0.169 wheel_diameter:=0.065 min_angular_speed:=0.05 min_linear_speed:=0.01 use_cpp:=false  motor1_factor:=1.015 motor2_factor:=1.0
 ```
 
 **启动雷达**
@@ -76,7 +76,7 @@ colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release --packages-select jdbot_nav
 ### 启动底盘
 
 ```bash
-ros2 launch jdbot_base_bringup start_control_esp32_c6.launch.py publish_tf:=false odom_topic:=odom_base wheel_base:=0.169 wheel_diameter:=0.065 min_angular_speed:=0.05 min_linear_speed:=0.01 use_cpp:=false  motor1_factor:=1.0 motor2_factor:=1.0
+ros2 launch jdbot_base_bringup start_control_esp32_c6.launch.py publish_tf:=false odom_topic:=odom_base wheel_base:=0.169 wheel_diameter:=0.065 min_angular_speed:=0.05 min_linear_speed:=0.01 use_cpp:=false  motor1_factor:=1.015 motor2_factor:=1.0
 ```
 
 motor1_factor 和 motor2_factor 调节下发轮速指令的缩放因子
@@ -143,5 +143,5 @@ python3 scripts/view_remote_rgbd.py --publish
 本机
 
 ```bash
-python3 scripts/view_remote_rgbd.py --host 10.0.91.110 --port 5562
+python3 scripts/view_remote_rgbd.py --host 10.0.91.84
 ```
