@@ -73,56 +73,6 @@ ros2 launch lidar_2d_odometry lidar_2d_odometry.launch.py odom_topic:=/odom_self
 ros2 run jdbot_base_bringup orbslam3_odom_to_tf --ros-args -p odom_topic:=/odom_self -p parent_frame:=odom -p child_frame:=base_footprint_self
 ```
 
-## orb3 (RGBD) 里程计
-
-```bash
-ros2 launch orbslam3_ros2 rgbd_odometry.launch.py \
-settings:=$(ros2 pkg prefix orbslam3_ros2)/share/orbslam3_ros2/config/d415_rgbd.yaml \
-  publish_tf:=true \
-  odom_frame:=odom \
-  base_frame:=base_footprint \
-  color_topic:=/camera/color/image_raw \
-  depth_topic:=/camera/aligned_depth_to_color/image_raw \
-  tracking_state_topic:=/localization/orb_tracking_state
-```
-
-odom tf 转 /odom
-
-```bash
-ros2 run jdbot_slam tf_to_odom_node
-```
-
-或者配套
-
-```bash
-ros2 launch orbslam3_ros2 rgbd_odometry.launch.py \
-    settings:=$(ros2 pkg prefix orbslam3_ros2)/share/orbslam3_ros2/config/d455_rgbd_1280x720_orb_640x360.yaml \
-    resize_for_orb:=true \
-    tracking_width:=640 \
-    tracking_height:=360 \
-    publish_tf:=true \
-    odom_frame:=odom \
-    base_frame:=base_footprint \
-    color_topic:=/camera/color/image_raw \
-    depth_topic:=/camera/aligned_depth_to_color/image_raw \
-    tracking_state_topic:=/localization/orb_tracking_state
-```
-
-```bash
-ros2 run jdbot_slam tf_to_odom_node
-```
-
-测试时使用
-
-```bash
-ros2 launch orbslam3_ros2 rgbd_odometry.launch.py \
-  settings:=$(ros2 pkg prefix orbslam3_ros2)/share/orbslam3_ros2/config/d415_rgbd.yaml
-```
-
-```bash
-ros2 run jdbot_base_bringup orbslam3_odom_to_tf --ros-args -p odom_topic:=/orbslam3/odom -p parent_frame:=odom -p child_frame:=base_footprint_orb
-```
-
 ## rtabmap 里程计
 
 ```bash
@@ -140,26 +90,6 @@ ros2 launch jdbot_slam rtabmap_rgbd_odom.launch.py odom_topic:=/odom_rtabmap pub
 ```bash
 ros2 run jdbot_base_bringup orbslam3_odom_to_tf --ros-args -p odom_topic:=/odom_rtabmap -p parent_frame:=odom -p child_frame:=base_footprint_rm
 ```
-
-## cuvslam 里程计
-
-```bash
-ros2 launch cuvslam_rgbd cuvslam_rgbd.launch.py
-```
-
-配合测试对比
-
-```bash
-ros2 run jdbot_base_bringup orbslam3_odom_to_tf --ros-args -p odom_topic:=/cuvslam/odom -p parent_frame:=odom -p child_frame:=base_footprint_cu
-```
-
-直接用于导航或者建图，深度相机侧帧率建议30FPS
-
-```bash
-ros2 launch cuvslam_rgbd cuvslam_rgbd.launch.py output_odom_topic:=/odom publish_tf:=true odom_frame:=odom
-```
-
-更多信息见：cuvslam/cuvslam_rgbd/README.md
 
 ## 自研 rgbd 里程计
 
