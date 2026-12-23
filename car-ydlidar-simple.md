@@ -99,6 +99,8 @@ ros2 launch cartographer_lidar_odometry lidar_odometry.launch.py
 ros2 launch jdbot_navigation lidar_nav2.launch.py
 ```
 
+默认使用 [fastdds-nav2.xml](jdbot_navigation/config/fastdds-nav2.xml)，保留局域网通信，申请 4 MiB 的接收缓冲区，将 Nav2 容器 `load_node` 的响应匹配等待上限设为 1 秒。若终端已设置 `FASTRTPS_DEFAULT_PROFILES_FILE`，优先使用指定文件。要恢复默认配置，可先执行 `unset FASTRTPS_DEFAULT_PROFILES_FILE`。
+
 ### PC 可视化
 
 同一局域网

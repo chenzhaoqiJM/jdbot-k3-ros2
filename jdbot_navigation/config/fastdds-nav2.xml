@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+  <participant profile_name="k3_nav" is_default_profile="true">
+    <rtps>
+      <listenSocketBufferSize>4194304</listenSocketBufferSize>
+    </rtps>
+  </participant>
+  <publisher profile_name="rr/nav2_container/_container/load_nodeReply">
+    <qos>
+      <reliability>
+        <kind>RELIABLE</kind>
+        <max_blocking_time><sec>1</sec><nanosec>0</nanosec></max_blocking_time>
+      </reliability>
+    </qos>
+  </publisher>
+</profiles>

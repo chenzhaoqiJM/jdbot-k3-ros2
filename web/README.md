@@ -154,12 +154,15 @@ ros2 launch jdbot_navigation lidar_nav2.launch.py map:="$HOME/jdbot_ws/maps/room
 - 可选用 `JDBOT_BIND=127.0.0.1 ./run.sh` 只允许本机访问，`JDBOT_CLIENT=lan ./run.sh` 只允许本机和直连子网访问，或 `JDBOT_CLIENT=10.0.91.50 ./run.sh` 指定唯一的远端客户端。默认值为 `JDBOT_BIND=0.0.0.0`、`JDBOT_CLIENT=all` 和 `JDBOT_PORT=8080`。可通过 `JDBOT_WS` 和 `JDBOT_MAPS` 指定工作区及地图目录。
 - 手动运行会沿用已有的 `ROS_DOMAIN_ID`（车端交互式终端为 77），未设置时默认 73，默认 `ROS_LOCALHOST_ONLY=1`。车端 systemd 单元默认使用域 73，设置 `JDBOT_LOOPBACK_UDP=1`，用 [Fast DDS 配置](fastdds-loopback.xml) 仅允许 127.0.0.1 的 UDP 通信。此模式用接口白名单限制本机，显式关闭 Humble 的 `ROS_LOCALHOST_ONLY` 开关，避免它额外启用共享内存，解决 SSH 注销后共享内存被清理引起的底盘离线。无需改系统级登录设置。HTTP 访问独立于 ROS 发现。请勿同时运行多个遥控程序。
 
+- Web 服务的回环 UDP 传输申请 4 MiB 接收缓冲区，与[独立导航配置](../jdbot_navigation/config/fastdds-nav2.xml)一致。两份配置都将 Nav2 容器 `load_node` 的响应匹配等待上限设为 1 秒，仅在组件模式下生效。Web 默认分进程启动，导航启动文件会保留服务指定的回环配置。
+
 ## 更新与编译
 
 电脑端在 K3 仓库根目录执行，先确认车端对应源码无未保存的修改。同步 Web、直线规划插件和导航参数，保留车端已有的地图。
 
 ```bash
 rsync -aR web jdbot_straight_planner jdbot_navigation/package.xml \
+  jdbot_navigation/config/fastdds-nav2.xml jdbot_navigation/launch/lidar_nav2.launch.py \
   jdbot_navigation/config/jdbot_diff_{dev,rpp,mppi_theta,mppi_smac}.yaml \
   k3car@10.0.91.87:jdbot_ws/jdbot-k3-ros2/
 ```
