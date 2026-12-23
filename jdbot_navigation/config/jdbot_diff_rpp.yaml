@@ -1,4 +1,4 @@
-# JDBot K1 · RPP 独立调参文件
+# JDBot K3 · RPP 独立调参文件
 # 初始参数来自 experiments/track_20261219/rpp_track.yaml，实验快照留作对照。
 # 路径跟踪参数见 controller_server.FollowPath，速度和加减速限制见 velocity_smoother。
 

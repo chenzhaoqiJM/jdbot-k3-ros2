@@ -1,0 +1,24 @@
+[Unit]
+Description=JDBot Web and chassis for %i
+After=network.target
+Wants=jdbot-network@%i.service
+RequiresMountsFor=/home/%i/jdbot_ws
+
+[Service]
+Type=exec
+User=%i
+Environment=JDBOT_LOOPBACK_UDP=1
+WorkingDirectory=/home/%i/jdbot_ws
+# Allow USB enumeration without blocking the Web UI indefinitely.
+ExecStartPre=-/usr/bin/udevadm wait --timeout=15 /dev/ttyACM0
+ExecStart=/bin/bash -c 'exec ./jdbot-k3-ros2/web/run.sh >>jdbot_web.log 2>&1'
+ExecStartPost=/bin/sh -c 'echo "$MAINPID" >jdbot_web.pid'
+ExecStopPost=/usr/bin/rm -f jdbot_web.pid
+Restart=on-failure
+RestartSec=5s
+# Let the Web process brake and stop its ROS launch groups first.
+KillMode=mixed
+TimeoutStopSec=35s
+
+[Install]
+WantedBy=multi-user.target

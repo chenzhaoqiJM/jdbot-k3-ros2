@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JDBot K3 · 建图与导航</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="data:,">
+<script defer src="/app.js"></script>
+<script defer src="/maps.js"></script>
+<script defer src="/nacl-fast.min.js"></script>
+<script defer src="/network.js"></script>
+</head>
+<body>
+<header>
+  <svg class="brand" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="currentColor"/><g fill="none" stroke="#0d1c26" stroke-width="2.5" stroke-linecap="round"><path d="M10 27V16l10-6 10 6v11l-10 5z M10 16l10 6 10-6M20 22v10"/><path d="M16 6h8"/></g></svg>
+  <b>JDBot K3</b><span class="subtitle">建图与导航</span>
+  <div class="badges"><span id="connection">连接中</span><span id="base">底盘</span><span id="laser">雷达</span></div>
+  <button id="manage" disabled>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15M15 6v15"/></svg>
+    地图管理
+  </button>
+  <button id="network" disabled>
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" aria-hidden="true"><path d="M2 8q10-9 20 0M5.5 12q6.5-6 13 0M9 16q3-3 6 0M12 20h.01"/></svg>
+    网络
+  </button>
+</header>
+<main>
+  <section class="viewport">
+    <div class="top"><h2>实时地图</h2><span class="pill" id="phase">待机</span>
+      <div class="legend"><i></i>小车<i></i>扫描点<i></i>轨迹<span id="planLegend" hidden>规划路线</span></div>
+    </div>
+    <div id="scene">
+      <canvas aria-label="占据栅格地图、小车位置、行驶轨迹和雷达扫描点"></canvas>
+      <div class="empty" id="empty">
+        <svg viewBox="0 0 128 128" aria-hidden="true">
+          <g stroke="currentColor" fill="none"><circle cx="64" cy="64" r="59"/><circle cx="64" cy="64" r="41"/><circle cx="64" cy="64" r="22"/><path d="M64 0v128M0 64h128" stroke-dasharray="4 6"/></g>
+          <path d="M64 64V5a59 59 0 0 1 53 33Z" fill="currentColor" opacity=".18"/>
+          <path fill="currentColor" d="M64 50l10 24-10-5-10 5z"/><g fill="currentColor"><circle cx="88" cy="31" r="3"/><circle cx="30" cy="85" r="3"/></g>
+        </svg>
+        <h3 id="hint">等待开始建图</h3><span id="detail">点击「开始建图」启动雷达</span>
+      </div>
+      <div class="zoom"><button id="plus" aria-label="放大">+</button><button id="minus" aria-label="缩小">−</button><button id="fit" title="适应地图" aria-label="适应地图"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 8V2h6M12 2h6v6M18 12v6h-6M8 18H2v-6"/></svg></button></div>
+      <div id="scale"></div>
+      <div id="pickGuide" hidden></div>
+    </div>
+    <div class="telemetry"><span>位置 X <b id="px">—</b> m</span><span>Y <b id="py">—</b> m</span><span>航向 <b id="deg">—</b> °</span><span id="resolution">— m/格</span></div>
+  </section>
+  <aside>
+    <section>
+      <div class="tabs">
+        <button id="mappingTab" aria-pressed="true">激光建图</button>
+        <button id="navTab" aria-pressed="false">导航控制台</button>
+      </div>
+      <div id="mappingPanel">
+      <button id="toggle" class="primary" disabled>开始建图</button>
+      <label for="name">地图名称</label>
+      <form><input id="name" maxlength="48" autocomplete="off" required><button id="save" disabled>保存地图</button></form>
+      <div id="note" hidden>请先保存地图，再停止建图。停止后雷达将关闭。</div>
+      <div id="saved" hidden></div>
+      </div>
+      <div id="navPanel" hidden>
+        <label for="maps">导航地图</label>
+        <div class="map-select">
+          <select id="maps" disabled></select>
+          <button id="refresh" title="刷新地图列表" aria-label="刷新地图列表">刷新</button>
+        </div>
+        <label for="navParams">导航参数文件 <span id="navAlgorithms"></span></label>
+        <select id="navParams" disabled>
+          <option value="jdbot_diff_mppi_theta.yaml" title="MPPI + Theta*" selected>jdbot_diff_mppi_theta.yaml（默认）</option>
+          <option value="jdbot_diff_mppi_smac.yaml" title="MPPI + Smac 2D">jdbot_diff_mppi_smac.yaml</option>
+          <option value="jdbot_diff_dev.yaml" title="RPP + Smac 2D">jdbot_diff_dev.yaml</option>
+          <option value="jdbot_diff_rpp.yaml" title="RPP + StraightPlanner">jdbot_diff_rpp.yaml</option>
+        </select>
+        <button class="primary" id="navToggle" disabled>启动导航</button>
+        <div id="navTools" hidden>
+          <button id="goal" disabled>目标点</button>
+          <div id="goalDetails">
+            <div id="pickDetails">
+              <div id="guide" aria-live="polite"></div>
+              <button class="primary" id="confirm" hidden>确认</button>
+            </div>
+          </div>
+          <button class="primary stop" id="cancelGoal" hidden>取消目标并停车</button>
+        </div>
+        <div id="navInfo" hidden></div>
+      </div>
+      <div id="issue" role="alert" hidden></div>
+    </section>
+    <section id="autoPose" aria-labelledby="poseTitle" hidden>
+      <h2><span id="poseTitle">小车定位</span><span id="poseLabel">自动定位</span></h2>
+      <div role="status" id="poseMessage"></div>
+      <div class="picks">
+        <button id="relocalize" disabled>重新定位</button>
+        <button id="initial" disabled>手动定位</button>
+      </div>
+    </section>
+    <section class="control">
+      <h2>底盘控制 <small id="motion">等待连接</small></h2>
+      <div class="speeds"><span>实测</span><span><b id="v">—</b> m/s</span><span><b id="w">—</b> rad/s</span></div>
+      <div class="settings">
+        <label for="linear">线速度</label>
+        <input id="linear" type="range" disabled>
+        <output for="linear" id="linearValue">—</output><span>m/s</span>
+        <label for="angular">角速度</label>
+        <input id="angular" type="range" disabled>
+        <output for="angular" id="angularValue">—</output><span>rad/s</span>
+      </div>
+      <div class="dpad">
+        <button data-key="KeyQ" class="spin" aria-label="原地左转" aria-keyshortcuts="Q">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11a8 8 0 1 1 5 8.4M4 5v6h6"/></svg>
+          Q 左旋
+        </button>
+        <button data-key="ArrowUp" aria-label="前进">↑</button>
+        <button data-key="KeyE" class="spin" aria-label="原地右转" aria-keyshortcuts="E">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-5 8.4M20 5v6h-6"/></svg>
+          E 右旋
+        </button>
+        <button data-key="ArrowLeft" aria-label="左转">←</button>
+        <button id="brake" aria-label="停车">■</button>
+        <button data-key="ArrowRight" aria-label="右转">→</button>
+        <button data-key="ArrowDown" aria-label="后退">↓</button>
+      </div>
+      <p><span id="controlHint">方向键移动，Q / E 原地左右转</span><span id="stopHint"><br>松键即停，空格或 <em>■</em> 停车</span></p>
+    </section>
+  </aside>
+</main>
+<dialog id="library" aria-labelledby="libraryTitle">
+  <div class="top">
+    <h2 id="libraryTitle">地图管理</h2>
+    <span id="mapCount" class="pill"></span>
+    <button id="reloadLibrary">刷新</button>
+    <button id="closeLibrary" aria-label="返回控制台">×</button>
+  </div>
+  <div class="libraryBody">
+    <div class="catalog">
+      <div class="tabs">
+        <button id="available" aria-pressed="true">可用地图</button>
+        <button id="trashed" aria-pressed="false">回收站</button>
+      </div>
+      <input type="search" id="mapFilter" aria-label="搜索地图" placeholder="搜索地图名称" autocomplete="off">
+      <div id="mapList"></div>
+    </div>
+    <div class="mapDetails">
+      <div id="noMaps" hidden></div>
+      <div id="selectedMap" hidden>
+        <div class="mapHeading"><h2 id="mapTitle"></h2><span class="pill" id="mapSource"></span></div>
+        <div class="preview">
+          <div id="previewScroll"><canvas id="previewCanvas" aria-label="已保存的栅格地图"></canvas></div>
+          <div class="empty" id="previewStatus" role="status"></div>
+          <div class="zoom" id="previewZoom">
+            <button id="zoomIn" aria-label="放大预览">+</button>
+            <button id="zoomOut" aria-label="缩小预览">−</button>
+            <button id="zoomFit" aria-label="适应预览">适应</button>
+          </div>
+        </div>
+        <dl class="metadata">
+          <div><dt>地图尺寸</dt><dd id="physicalSize"></dd></div>
+          <div><dt>分辨率</dt><dd id="mapResolution"></dd></div>
+          <div><dt>原点 (X, Y)</dt><dd id="mapOrigin"></dd></div>
+          <div><dt>文件大小</dt><dd id="mapSize"></dd></div>
+        </dl>
+        <div class="fileActions">
+          <button id="useMap" class="primary">选作导航地图</button>
+          <button id="downloadMap">下载 ZIP</button>
+          <button id="renameMap">重命名</button>
+          <button id="trashMap">移入回收站</button>
+          <button id="restoreMap" class="primary">恢复地图</button>
+        </div>
+        <small id="libraryHint"></small>
+      </div>
+      <div id="libraryMessage" role="status"></div>
+    </div>
+  </div>
+</dialog>
+<dialog id="editMap" aria-labelledby="editTitle">
+  <form id="editForm">
+    <h2 id="editTitle"></h2>
+    <label id="editPrompt" for="newName"></label>
+    <input id="newName" maxlength="48" autocomplete="off" required>
+    <div role="alert" id="editError"></div>
+    <div class="fileActions"><button type="button" id="cancelEdit">取消</button><button class="primary" id="applyEdit">确认</button></div>
+  </form>
+</dialog>
+<dialog id="networkDialog" aria-labelledby="netTitle">
+  <h2 id="netTitle">网络管理<button id="netClose" aria-label="关闭网络管理">关闭</button></h2>
+  <div class="netCurrent"><span id="netMode" class="pill">读取中</span><b id="netName"></b><span id="netIP"></span></div>
+  <p>开机优先连接已知 Wi-Fi，20 秒未连上则开启展示热点。展示中不会主动切换。</p>
+  <form id="netForm" autocomplete="off">
+    <label>网络管理码<input id="netAdmin" type="password" autocomplete="new-password" maxlength="64" required placeholder="与热点密码不同"></label>
+    <div class="netOptions">
+      <button type="button" id="netWifi" aria-pressed="true">连接 Wi-Fi</button>
+      <button type="button" id="netAP" aria-pressed="false">展示热点</button>
+    </div>
+    <div id="netFields">
+      <label>Wi-Fi 名称<input id="netSSID" maxlength="32" required autocapitalize="off" spellcheck="false" placeholder="输入完整的网络名称"></label>
+      <label>Wi-Fi 密码<input id="netPassword" type="password" autocomplete="new-password" maxlength="63" placeholder="已保存的网络可留空"></label>
+    </div>
+    <p id="netGuide"></p>
+    <div id="netStatus" role="status" aria-live="polite"></div>
+    <button class="primary" id="netApply" disabled>停车并连接 Wi-Fi</button>
+  </form>
+</dialog>
+</body>
+</html>

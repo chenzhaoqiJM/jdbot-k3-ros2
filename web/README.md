@@ -1,0 +1,187 @@
+# JDBot K3 网页遥控、建图与导航
+
+`jdbot_web` 是 ROS 2 Humble 的 C++17 节点。它在小车上托管 HTTP 页面、管理 ROS 进程、发布速度并将栅格地图编码为 PNG。浏览器用原生 JavaScript 和 Canvas 处理按键、缩放和图层绘制，无需在电脑上安装 ROS 或前端依赖。
+
+## 使用车端已有地图
+
+首次部署请先按下文「更新与编译」构建。车端已有 `~/my_map.yaml` 和 `~/my_map.pgm`，YAML 中的图像名为 `my_map.pgm`。在 **车端** 执行以下命令导入副本，保留家目录原件。目标已有任一同名文件时先核对两个文件，避免混用。
+
+```bash
+mkdir -p ~/jdbot_ws/maps
+if [[ ! -e ~/jdbot_ws/maps/my_map.yaml && ! -e ~/jdbot_ws/maps/my_map.pgm ]]; then
+  cp ~/my_map.{pgm,yaml} ~/jdbot_ws/maps/
+fi
+```
+
+进入「导航控制台」选择 **my_map.yaml**。带「· 导航包」后缀的是另一张同名内置地图。点击「启动导航」后保持车身静止，等待自动定位并核对地图上的位置和朝向。建图起点附近的坐标应接近 (0, 0)，YAML 中的 `origin` 表示地图栅格原点。
+
+## 运行
+
+先确保没有其他底盘、雷达或建图程序占用串口或话题。以下命令在电脑上执行。配置开机自启后，服务会随车端系统启动，无需登录。
+
+```bash
+ssh k3car@10.0.91.87 '~/jdbot_ws/jdbot-k3-ros2/web/service.sh start'
+ssh k3car@10.0.91.87 '~/jdbot_ws/jdbot-k3-ros2/web/service.sh status'
+ssh k3car@10.0.91.87 'tail -n 50 ~/jdbot_ws/jdbot_web.log'
+```
+
+打开 <http://10.0.91.87:8080/>，支持 mDNS 的网络也可访问 <http://k3car-spacemitk3com260.local:8080/>。服务启动时按仓库的 [快速启动说明](../car-ydlidar-simple.md) 中建图和导航共用的命令启动 ESP32-C6 Python 底盘（`use_cpp:=false`，电机系数分别为 `motor1_factor:=1.015` 和 `motor2_factor:=1.0`），等待 `/odom_base` 和 `/cmd_vel` 订阅者就绪。底盘默认使用 `/dev/ttyACM0`，雷达优先使用板载 CP2102 的 `/dev/serial/by-id/` 稳定路径，不存在时沿用驱动配置的 `/dev/ttyUSB0`。可设置 `JDBOT_LIDAR_PORT` 指定雷达串口，或设置 `JDBOT_LIDAR_PARAMS` 指向完整参数文件。启动脚本只在用户缓存目录生成参数副本。若扫描中 USB 断连，待设备重新接入后再次启动任务。
+
+1. 确认小车周围安全，在视线范围内操作。按住 ↑、↓ 前进或后退，单按 ←、→ 原地左转或右转，按住前后键配合左右键可沿弧线行驶。也可按住页面按钮。
+   - **Q 原地左转，E 原地右转**。专用旋转键优先于方向键，线速度固定为零。松开旋转键后停车，重新按下方向键才继续行驶。
+   - 拖动「线速度」和「角速度」滑块可独立调节，按住方向键时的修改会随下一条控制指令生效。上方实测值来自底盘里程计。速度设置仅在当前页面生效，刷新后恢复默认。
+
+   | 参数 | 默认值 | 调节范围 | 步长 |
+   | --- | --- | --- | --- |
+   | 线速度 | 0.25 m/s | 0.01–0.50 m/s | 0.01 m/s |
+   | 角速度 | 0.50 rad/s | 0.05–1.50 rad/s | 0.05 rad/s |
+
+2. 松键、空格、Esc、红色方块或页面失焦会立即请求停车。手动遥控时，服务端连续 380 ms 没有收到有效指令就发布零速度，底盘另有独立的 400 ms 超时。页面超过 500 ms 未更新状态会停止遥控。服务端拒绝超过 600 ms 的状态时间戳，并限制指令最迟在该时间戳后 650 ms 失效。网页没有避障和硬件急停能力。编辑地图名称时方向键用于移动光标，点击输入框以外的位置恢复遥控。
+3. 点击「开始建图」，服务启动 `start_ydlidar.launch.py`，收到 `/scan` 后运行 `ros2 launch jdbot_slam cartographer.launch.py`。等待首帧 `/map`，地图会叠加 TF 位姿、实时扫描点和当前页面记录的轨迹。可滚轮缩放、拖拽或点击适应地图。刷新页面会重置轨迹和视角，建图进程继续运行。
+4. **先保存，再停止建图**。地图名可用英文字母、数字、下划线和短横线，最长 48 字符，首字符不能是短横线。同名文件不会被覆盖。点击「保存地图」，等页面显示本次保存的 YAML 路径。Nav2 同时在远端 `~/jdbot_ws/maps/` 写入同名 PGM。保存后仍可继续建图。
+5. 「停止建图」会停车并关闭 Cartographer 和雷达，保留底盘和最后一帧预览。再次开始会建立一张新地图。关掉浏览器不会关闭服务。结束使用后在电脑执行以下命令关闭全部由服务启动的节点。
+
+```bash
+ssh k3car@10.0.91.87 '~/jdbot_ws/jdbot-k3-ros2/web/service.sh stop'
+```
+
+## 展示热点与网络管理
+
+- 启用开机网络选择后，先让 NetworkManager 连接已保存且允许自动连接的 Wi-Fi，拿到局域网 IPv4 即可，无需互联网。约 20 秒后若未连接，车端尝试启动 2.4 GHz WPA2 热点 **JDBot-K3**，由车端分配地址。手机或电脑连接后打开 <http://192.168.66.1:8080/>。手机若提示无互联网，请选择保持连接。
+- 展示中没有周期性切网任务。附近出现已保存的网络时，热点会保持运行。开机已连上 Wi-Fi 时，出门前可在网页手动切到展示热点。若在 Wi-Fi 模式下直接离开覆盖范围，可能失联，重新开机才会再次执行自动选择。
+- 在顶部「网络」查看当前连接、IP 和切换结果。先退出建图及导航，等待地图保存完毕，再输入网络管理码。选择「连接 Wi-Fi」时填写完整名称，新网络需填写 WPA2 个人密码，已保存的网络可留空。选「展示热点」可手动开启热点。切换会中断网页和 SSH，连接新网络后再打开网页。Wi-Fi 下也可用路由器分配的地址访问。
+- 切换前 C++ 节点锁定遥控并反复发布零速度，验证底盘在 0.6 秒内持续静止（线速度绝对值小于 0.01 m/s，角速度绝对值小于 0.03 rad/s）。反馈过期或 4 秒内未确认停车即放弃。新网络先用临时配置试连，成功才保存。失败时尝试恢复原连接，恢复失败则尝试展示热点。
+- 热点密码和网络管理码分别随机生成。凭据保存在车端仅 root 可读的 `/etc/jdbot-network.json`，可通过受信任的 SSH 会话执行 `sudo cat /etc/jdbot-network.json` 查看，`psk` 是热点密码，`admin` 是管理码。请勿将凭据放进仓库或公开分享。
+- 默认允许所有能连接网页的设备遥控小车，管理码只保护网络切换。网页通过本地提供的 TweetNaCl.js 1.0.3 与车端 PyNaCl 加密网络设置，并用一次性随机值拒绝已完成的请求重放。页面本身使用 HTTP，无法验证页面和公钥的来源，请只在可信网络或私有热点中操作。
+
+### 车端安装网络功能
+
+先编译 Web 并安装下文的 systemd 单元。车端需有 NetworkManager、支持 AP 的 `wlP4p1s0`、`dnsmasq-base`、`python3-dbus` 和 `python3-nacl`。使用 Web 服务账号执行以下命令。
+
+```bash
+cd ~/jdbot_ws/jdbot-k3-ros2/web
+./network/install.sh
+./service.sh restart
+systemctl is-enabled jdbot-network-boot@k3car jdbot-network@k3car
+systemctl is-active jdbot-network@k3car
+```
+
+安装会创建禁用自动连接的热点配置、启动网络管理服务并启用开机网络选择，不会主动断开当前 Wi-Fi。若仅希望启动当前会话的网络管理服务，用 `./network/install.sh --no-enable`，保留已有自启设置。重复安装保留原密码。开机选择服务 `jdbot-network-boot@k3car` 在 Web 和底盘之前执行一次。管理服务经本机专用套接字接收请求，重启它或 Web 不会重新选择网络。若要停用自动选择，执行 `sudo systemctl disable jdbot-network-boot@k3car`，下次开机生效。
+
+## 开机自启
+
+在车端用 `k3car` 登录。若只想本次开机使用，将下方的 `enable --now` 换为 `start`，并略过 `is-enabled`。以下命令适用于已编译的 `/home/k3car/jdbot_ws`。先确认车已停稳、建图和导航已结束。首次安装时先关闭手动启动的实例，避免重复占用底盘。
+
+```bash
+cd ~/jdbot_ws/jdbot-k3-ros2/web
+./service.sh stop
+sudo install -m 0644 jdbot-web@.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now jdbot-web@k3car.service
+systemctl is-enabled jdbot-web@k3car.service
+./service.sh status
+```
+
+服务由 systemd 以 `k3car` 身份运行。启动时拉起底盘和已安装的网络管理服务，雷达、建图和导航按需开启。底盘串口应在上电前接好。服务最多等待 `/dev/ttyACM0` 15 秒，超时仍会启动网页。若串口较晚接入且底盘离线，可在接好后执行 `./service.sh restart`。Web 进程异常退出后，systemd 等待 5 秒再重试。日志仍在 `~/jdbot_ws/jdbot_web.log`。
+
+安装单元后，`./service.sh start` 和 `./service.sh stop` 通过 sudo 调用 systemd。手动停止只对本次开机有效。要取消自启并立即停止，执行 `sudo systemctl disable --now jdbot-web@k3car.service`。更改服务环境变量时使用 `sudo systemctl edit jdbot-web@k3car.service` 并重启服务。
+
+## 地图管理
+
+地图预览由独立线程编码为 PNG，编码期间只保留最新一帧待处理地图。控制请求无需等待编码完成。停止任务时丢弃未完成的编码结果，避免旧图覆盖新任务。
+
+点击页面顶部的「地图管理」打开地图列表。进入后方向键和 Q / E 不会驱动底盘，导航执行目标期间入口不可用。
+
+- 按名称搜索，点击地图预览，查看尺寸、分辨率、原点和文件大小。预览支持 Nav2 保存的 8 位二进制 PGM，灰度 205 的未知区域显示为背景网格。预览和下载的图像上限为 16 MiB。
+- 「选作导航地图」只切换到导航控制台并选中该地图。需再点击「启动导航」。正在建图时需先停止建图。
+- 「下载 ZIP」导出 YAML 和图像，解压后将两个文件放在同一目录即可使用。
+- 「重命名」同步更新 YAML 的图像引用。「移入回收站」确认后将文件对移动到地图目录的 `.trash/`，不再出现在导航列表中。可在「回收站」恢复并指定新名称，已有文件不会被覆盖。回收站不会自动清空。
+- 导航包内置地图只读。只允许修改保存目录中独立的同名 YAML 和 PGM 文件对。导航服务运行期间请先停止导航再修改地图。
+
+## 导航控制台
+
+1. 如果正在建图，先保存地图并停止建图。点击「导航控制台」，选择地图。列表先显示 `~/jdbot_ws/maps/` 中的地图，再显示已安装的 `jdbot_navigation/map/` 地图。列表只识别文件名由英文字母、数字、下划线和短横线组成的 YAML，图像需存在于同一目录。外部复制地图后可点击「刷新」。
+2. 在「导航参数文件」中选择 `jdbot_diff_mppi_theta.yaml`（默认 MPPI + Theta*）、`jdbot_diff_mppi_smac.yaml`（MPPI + Smac 2D）、`jdbot_diff_dev.yaml` 或 `jdbot_diff_rpp.yaml`，点击「启动导航」。导航运行期间参数锁定，需停止导航后才能切换。为避免 K3 上 Nav2 共享容器退出超时，Web 默认用 `use_composition:=False` 分进程运行 Nav2，独立启动导航的配置不变。服务打开雷达，收到 `/scan` 后运行 `ros2 launch cartographer_lidar_odometry lidar_odometry.launch.py`。收到有效的 `/odom` 后，启动 `web_nav.launch.xml`，它包含 `jdbot_navigation/lidar_nav2.launch.py`，将地图和参数文件的完整路径分别传给 `map` 和 `params`。轮式底盘仍使用 `/odom_base`，不发布里程计 TF。激光里程计发布 `odom → base_footprint`，AMCL 发布 `map → odom`。
+3. **自动定位**。保持小车静止。导航控制台与底盘控制之间的「小车定位」面板会显示地图准备、三帧匹配、等待 AMCL 确认等进度。看到「自动定位成功」后，请核对蓝色箭头的位置、朝向和橙色激光点是否贴合地图墙线。定位不会下发导航目标。
+   - 选取目标点时，定位按钮会暂时禁用。手动定位时，目标点按钮会暂时禁用。点击「取消选点」即可切换操作。
+   - 搬动过小车、位置有误或提示「定位未通过」时，停稳后点击「重新定位」。已有目标须先取消。重新定位会使上一位置失效，直到再次获得确认。
+   - 若场地有对称走廊或环境变化大，可点「手动定位」，在地图空闲处按下小车实际位置，向车头方向拖动，再点「确认初始位姿」。单击的默认方向为地图正 X 轴，选错可重新拖动。手动确认会覆盖尚未交给 AMCL 的搜索结果。
+4. 点击「目标点」，同样拖动确定目标位置和到达朝向，点击「发送导航目标」才会调用 `/navigate_to_pose`。紫色线条表示 `/plan` 规划路径，绿色线条只显示当前目标的行驶轨迹。目标完成、取消或失败后清空轨迹，手动遥控不计入导航轨迹。页面显示剩余距离和完成、取消或失败状态。所选点落在地图外、未知区域或障碍物上时，请换一个位置。
+5. 执行目标期间保持发出目标的标签页可见。按空格、Esc、停车按钮或「取消目标并停车」可取消任务。隐藏或关闭该标签页会请求停车，超过 2.5 秒没有该标签页的心跳也会取消目标。取消操作超时将关闭导航服务。网页停止指令无法代替硬件急停。
+6. 「停止导航服务」退出 Nav2、激光里程计和雷达，保留底盘，之后可更换地图或重新建图。激光建图和导航不能同时运行。
+
+### 自动定位的实现与限制
+
+Web 在独立线程预载所选 YAML 和图像，用 [OFL 的三层全图匹配器](third_party/ofl/README.md) 独立匹配三帧新扫描。启动导航和请求重新定位时触发，成功后不持续跟踪。OFL 不发布 TF。AMCL 和激光里程计仍负责后续定位，Web 只向 AMCL 提交一次中位位姿。重新定位复用当前会话的地图缓存。退出导航会丢弃未完成的结果。
+
+- 轮速反馈须连续静止至少 0.6 秒。每帧至少 80 个有效点，使用 10 m 内的回波，按雷达 TF 转换到 `base_footprint`。候选分数比至少 1.05，墙面失配比例不超过 45%，候选及中位结果必须落在当前地图的已知空闲区。
+- 三帧相对中位位姿的偏差须在 10 cm 和 4° 内，角度跨越 ±180° 时按圆周计算。最多尝试六次匹配。导航就绪后整体超时 15 秒，AMCL 确认窗口最多 8 秒。自动结果还需新时间戳的 AMCL 位姿在 30 cm 和约 15° 范围内。地图到车身的坐标变换也须更新，并且与候选的偏差不能超过 15 cm 和 8°。未确认时禁止发送目标。
+- 高分不能排除相似环境的误匹配。请先选对地图，再核对扫描与墙线。地图太大、遮挡严重、雷达数据过期或缺少坐标变换时请按提示检查，必要时手动定位。
+
+**默认导航方案**　[MPPI + Theta*](../jdbot_navigation/config/jdbot_diff_mppi_theta.yaml) 为网页、未传 `params` 的 Web 请求和激光导航启动文件的默认配置。[MPPI + Smac 2D](../jdbot_navigation/config/jdbot_diff_mppi_smac.yaml) 仍可手动选择。两份文件互相独立，实际路径跟踪控制器均为 `nav2_mppi_controller::MPPIController`。默认方案使用 `nav2_theta_star_planner/ThetaStarPlanner`，全局地图为未知区边界增加膨胀代价。部分空旷直段更直，绕障转角可能更尖。两套 MPPI 参数均使用 K3 的车身轮廓，前端延伸至 0.12 m。
+
+**RPP 调参**　后续优化统一修改 [jdbot_diff_rpp.yaml](../jdbot_navigation/config/jdbot_diff_rpp.yaml)。固定前视距离为 0.46 m，期望线速度为 0.42 m/s。速度平滑器过滤绝对值小于 0.03 rad/s 的转向指令。
+
+仅 RPP 使用 [直线优先规划插件](../jdbot_straight_planner/src/planner.cpp)。每次规划先检查能否沿用同一目标的剩余路径，再尝试直连。直连受阻时，用 Smac 2D 搜索，再按原路径偏离连线最大的位置递归分段，拉直可通行段，给折角插入相切圆弧。插件复查整条路径的每一段和端点。若平滑后单次最大转角或累计转向增加，则退回通过净空检查的原路径。两者都不满足最低净空时，本次规划失败，交回 Nav2 处理。
+
+| GridBased 参数 | 默认值 | 用途 |
+| --- | --- | --- |
+| `straight_clearance` | 0.38 m | 直连、分段拉直、圆弧和路径复用的中心净空 |
+| `minimum_clearance` | 0.20 m | 原 Smac 路段的最低中心净空，至少为车体外接半径 |
+| `corner_radius` | 0.65 m | 目标转弯半径，空间不足时缩小，低于 0.25 m 时不插弧 |
+| `reuse_max_offset` | 0.06 m | 车身中心到旧路线的偏差上限，设为 0 可禁用复用 |
+| `reuse_shortcut_gain` | 0.20 m | 直连可行且能节省超过此距离时，放弃旧绕行路线 |
+
+净空按车身中心到障碍物、未知区域和边界计算，并额外计入半个栅格对角线。RPP 禁止规划穿越未知区域。路径复用限于相隔不足 2.5 秒、目标位置和朝向相同的规划请求，只在路径前 1.2 m 查找投影，裁去走过的部分，并对接入段和剩余整条路径重新检查净空。检查依赖当前全局代价地图，不能代替现场看护。
+
+**未知区域**　对 Nav2 保存的三值 PGM，若原阈值会把灰色未知像素（205）解读成空闲区域，服务会在 `~/.cache/jdbot_web/navigation.yaml` 写入临时配置，将 `free_thresh` 设为 0.19 并指向原图。原 YAML 和 PGM 保持不变。选点会拒绝未知区域，路径规划仍使用导航包现有的 `allow_unknown` 配置。
+
+**速度控制**　网页滑块只调节手动遥控速度。导航速度由 `jdbot_navigation/config/` 中选定的参数文件控制。自动执行目标期间禁止手动驱动。导航启动文件将速度平滑器和恢复行为的输出重映射至 `/jdbot_web/nav_cmd_vel`。C++ 节点只在本网页发出的目标被接受且仍有效时向 `/cmd_vel` 转发，取消后丢弃残留的减速输出。
+
+## 独立运行导航
+
+YAML 中的图像路径为相对路径，请将 YAML 和 PGM 放在一起。关闭网页服务释放底盘，按 [快速启动说明](../car-ydlidar-simple.md) 的导航步骤启动底盘、雷达和里程计，再通过 `map` 参数直接加载已保存地图，例如地图名为 `room_01` 时在小车上执行以下命令。无需复制进源码或重新编译导航包。
+
+```bash
+ros2 launch jdbot_navigation lidar_nav2.launch.py map:="$HOME/jdbot_ws/maps/room_01.yaml"
+```
+
+## 配置与访问范围
+
+- 默认监听全部 IPv4 接口的 8080 端口。默认不限制客户端 IP 或子网。保留 Host 校验和写请求的同源检查。
+- 换热点后让控制设备和小车接入同一网络，重新打开 <http://k3car-spacemitk3com260.local:8080/>。无需因 IP 变化重启服务。若热点或设备不支持 mDNS，可在热点的已连接设备列表查看小车 IPv4 地址，使用 `http://小车当前IP:8080/`。若热点启用了客户端隔离，需允许设备间通信。
+- 网页没有登录验证。所有能访问服务的设备都能遥控小车、启动导航和管理地图。仅在可信网络使用，不要向公网映射端口，同一时间由一人操作。
+- 可选用 `JDBOT_BIND=127.0.0.1 ./run.sh` 只允许本机访问，`JDBOT_CLIENT=lan ./run.sh` 只允许本机和直连子网访问，或 `JDBOT_CLIENT=10.0.91.50 ./run.sh` 指定唯一的远端客户端。默认值为 `JDBOT_BIND=0.0.0.0`、`JDBOT_CLIENT=all` 和 `JDBOT_PORT=8080`。可通过 `JDBOT_WS` 和 `JDBOT_MAPS` 指定工作区及地图目录。
+- 手动运行会沿用已有的 `ROS_DOMAIN_ID`（车端交互式终端为 77），未设置时默认 73，默认 `ROS_LOCALHOST_ONLY=1`。车端 systemd 单元默认使用域 73，设置 `JDBOT_LOOPBACK_UDP=1`，用 [Fast DDS 配置](fastdds-loopback.xml) 仅允许 127.0.0.1 的 UDP 通信。此模式用接口白名单限制本机，显式关闭 Humble 的 `ROS_LOCALHOST_ONLY` 开关，避免它额外启用共享内存，解决 SSH 注销后共享内存被清理引起的底盘离线。无需改系统级登录设置。HTTP 访问独立于 ROS 发现。请勿同时运行多个遥控程序。
+
+## 更新与编译
+
+电脑端在 K3 仓库根目录执行，先确认车端对应源码无未保存的修改。同步 Web、直线规划插件和导航参数，保留车端已有的地图。
+
+```bash
+rsync -aR web jdbot_straight_planner jdbot_navigation/package.xml \
+  jdbot_navigation/config/jdbot_diff_{dev,rpp,mppi_theta,mppi_smac}.yaml \
+  k3car@10.0.91.87:jdbot_ws/jdbot-k3-ros2/
+```
+
+远端准备好仓库 [安装说明](../installation.md) 中的驱动、Cartographer 和 Nav2，以及 `libopencv-dev libevent-dev libminizip-dev libpng-dev nlohmann-json3-dev pkg-config libyaml-cpp-dev`、`nav2_theta_star_planner`、`nav2_msgs`、`rclcpp_action` 和 `launch_xml`。在已编译过其余机器人包的工作区执行以下命令。使用支持 OpenMP 的 GCC 构建。仅引入 OFL 的 MIT 匹配库与地图加载器，无需另装 OFL 节点。静态文件也会在构建时安装。
+
+```bash
+cd ~/jdbot_ws
+./jdbot-k3-ros2/web/service.sh stop
+source /opt/ros/humble/setup.bash
+colcon build --packages-select jdbot_straight_planner jdbot_navigation jdbot_web --cmake-args -DCMAKE_BUILD_TYPE=Release
+./jdbot-k3-ros2/web/service.sh start
+```
+
+## 隔离测试
+
+在已编译工作区根目录执行。测试使用独立的 ROS 域、回环接口、重映射的测试速度话题和临时的 ros2 替身，不启动真实驱动。覆盖 K3 文档中的底盘启动命令、默认速度、调速、原地转向、速度越界、超时停车、过期指令、跨站请求、地图预览与 ZIP 导出、重命名、回收站恢复、同名保护、建图与导航互斥、四种导航参数及非法文件名校验、激光里程计及 Nav2 启动顺序。
+
+```bash
+source install/setup.bash
+ctest --test-dir build/jdbot_straight_planner --output-on-failure
+/usr/bin/python3 jdbot-k3-ros2/web/test/smoke.py
+/usr/bin/python3 -B jdbot-k3-ros2/web/test/network_test.py
+/usr/bin/python3 -B jdbot-k3-ros2/web/test/auto_pose.py
+```

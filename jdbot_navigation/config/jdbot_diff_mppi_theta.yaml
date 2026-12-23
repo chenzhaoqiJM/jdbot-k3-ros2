@@ -178,7 +178,7 @@ controller_server:
       rotate_to_goal_heading: true  # 进入目标位置容差后，由 Rotation Shim 原地对准终点朝向
       time_steps: 44 # 44 × 0.05 s，预测 2.2 s
       model_dt: 0.05
-      batch_size: 650  # 降低 K1 在 20 Hz 下每周期的采样开销
+      batch_size: 650  # 降低 K3 在 20 Hz 下每周期的采样开销
       vx_std: 0.2
       vy_std: 0.2
       wz_std: 0.4

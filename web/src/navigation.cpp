@@ -1,0 +1,313 @@
+#include "navigation.hpp"
+
+#include "map_library.hpp"
+
+#include <ament_index_cpp/get_package_share_directory.hpp>
+#include <cmath>
+#include <fstream>
+#include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
+#include <geometry_msgs/msg/twist.hpp>
+#include <nav2_msgs/action/navigate_to_pose.hpp>
+#include <nav_msgs/msg/odometry.hpp>
+#include <nav_msgs/msg/path.hpp>
+#include <nlohmann/json.hpp>
+#include <rclcpp/rclcpp.hpp>
+#include <rclcpp_action/rclcpp_action.hpp>
+#include <std_srvs/srv/empty.hpp>
+
+#include "process.hpp"
+
+namespace fs = std::filesystem;
+using json = nlohmann::json;
+using Velocity = geometry_msgs::msg::Twist;
+using Navigate = nav2_msgs::action::NavigateToPose;
+using Handle = rclcpp_action::ClientGoalHandle<Navigate>;
+using Pose = geometry_msgs::msg::PoseWithCovarianceStamped;
+using Path = nav_msgs::msg::Path;
+using Odom = nav_msgs::msg::Odometry;
+
+struct Navigation::Impl {
+  rclcpp::Node::SharedPtr node;
+  rclcpp_action::Client<Navigate>::SharedPtr action;
+  rclcpp::Publisher<Pose>::SharedPtr initial;
+  rclcpp::Client<std_srvs::srv::Empty>::SharedPtr updatePose;
+  Clock::time_point nextUpdate{};
+  rclcpp::Subscription<Pose>::SharedPtr amcl;
+  rclcpp::Subscription<Odom>::SharedPtr odom;
+  rclcpp::Subscription<Path>::SharedPtr plan;
+  Process odometry, nav2;
+  rclcpp::Publisher<Velocity>::SharedPtr drive;
+  rclcpp::Subscription<Velocity>::SharedPtr navVelocity;
+  Clock::time_point lastMotion{};
+  Clock::time_point stage{}, lastOdom{}, pulse{}, requested{}, cancelling{}, lastCheck{};
+  std::string key, file, owner, status;
+  fs::path params;
+  Handle::SharedPtr handle;
+  size_t generation = 0;
+  bool ready = false, localized = false, waitingPose = false;
+  int64_t poseStamp = 0;
+  bool autoSeed = false;
+  double seedX = 0, seedY = 0, seedYaw = 0;
+  json target = nullptr, distance = nullptr, route = json::array();
+
+  explicit Impl(rclcpp::Node::SharedPtr n) : node(n) {
+    // Forward only while an accepted web goal owns the chassis. The smoother may
+    // keep publishing for seconds after cancellation, including during teleop.
+    drive = node->create_publisher<Velocity>("/cmd_vel", 1);
+    navVelocity = node->create_subscription<Velocity>(
+        "/jdbot_web/nav_cmd_vel", 1, [this](Velocity::ConstSharedPtr cmd) {
+          if (cmd->linear.x != 0 || cmd->angular.z != 0) lastMotion = Clock::now();
+          if (handle && !cancellingNow() && ready && hasOdom() && Clock::now() - pulse < 2500ms)
+            drive->publish(*cmd);
+        });
+    action = rclcpp_action::create_client<Navigate>(node, "/navigate_to_pose");
+    updatePose = node->create_client<std_srvs::srv::Empty>("/request_nomotion_update");
+    initial = node->create_publisher<Pose>("/initialpose", 10);
+    amcl = node->create_subscription<Pose>(
+        "/amcl_pose", rclcpp::QoS(1), [this](Pose::ConstSharedPtr msg) {
+          if (waitingPose && msg->header.frame_id == "map" &&
+              rclcpp::Time(msg->header.stamp).nanoseconds() >= poseStamp) {
+            const auto& p = msg->pose.pose;
+            const auto& q = p.orientation;
+            const auto angle = std::atan2(2 * (q.w*q.z + q.x*q.y), 1 - 2 * (q.y*q.y + q.z*q.z));
+            // A queued AMCL update from the old pose must not unlock goals.
+            if (autoSeed && !(std::hypot(p.position.x - seedX, p.position.y - seedY) < .30 &&
+                              std::abs(std::remainder(angle - seedYaw, 2*M_PI)) < .26)) return;
+            localized = true;
+            waitingPose = false;
+            status = autoSeed ? "自动定位成功，请核对激光点与墙线" : "已收到定位更新，请核对位置";
+          }
+        });
+    odom = node->create_subscription<Odom>(
+        "/odom", rclcpp::SensorDataQoS(), [this](Odom::ConstSharedPtr msg) {
+          if (odometry.active() && msg->header.frame_id == "odom" &&
+              msg->child_frame_id == "base_footprint")
+            lastOdom = Clock::now();
+        });
+    plan = node->create_subscription<Path>("/plan", 1, [this](Path::ConstSharedPtr msg) {
+      if (owner.empty() || msg->header.frame_id != "map") return;
+      route = json::array();
+      for (size_t i = 0; i < msg->poses.size(); i += 1 + msg->poses.size() / 500) {
+        auto& p = msg->poses[i].pose.position;
+        route.push_back({p.x, p.y});
+      }
+    });
+  }
+  bool hasOdom() const { return Clock::now() - lastOdom < 1500ms; }
+  bool cancellingNow() const { return cancelling != Clock::time_point{}; }
+  void finish(const std::string& text) {
+    if (handle) drive->publish(Velocity{});
+    ++generation;
+    handle.reset();
+    cancelling = {};
+    owner.clear();
+    distance = target = nullptr;
+    route = json::array();
+    status = text;
+  }
+  void requestCancel() {
+    if (!handle) return;
+    try {
+      action->async_cancel_goal(handle);
+    } catch (const std::exception& ex) {
+      RCLCPP_WARN(node->get_logger(), "%s", ex.what());
+    }
+  }
+  void send(const geometry_msgs::msg::PoseStamped& pose) {
+    const auto seq = ++generation;
+    rclcpp_action::Client<Navigate>::SendGoalOptions opt;
+    opt.goal_response_callback = [this, seq](Handle::SharedPtr h) {
+      if (seq != generation) return;
+      if (!h) return finish("Nav2 拒绝了目标，请检查定位和目标位置");
+      handle = h;
+      if (cancellingNow())
+        requestCancel();
+      else
+        status = "导航中";
+    };
+    opt.feedback_callback = [this, seq](Handle::SharedPtr,
+                                        std::shared_ptr<const Navigate::Feedback> fb) {
+      if (seq == generation) distance = fb->distance_remaining;
+    };
+    opt.result_callback = [this, seq](const Handle::WrappedResult& result) {
+      if (seq != generation) return;
+      using Code = rclcpp_action::ResultCode;
+      if (result.code == Code::SUCCEEDED)
+        finish("已到达目标");
+      else if (result.code == Code::CANCELED)
+        finish("导航已取消");
+      else
+        finish("导航失败，请检查路径和定位");
+    };
+    Navigate::Goal goal;
+    goal.pose = pose;
+    action->async_send_goal(goal, opt);
+  }
+};
+
+Navigation::Navigation(std::shared_ptr<rclcpp::Node> node) : impl(std::make_unique<Impl>(node)) {}
+Navigation::~Navigation() = default;
+
+std::string Navigation::select(const fs::path& dir, const std::string& key,
+                               const std::string& params) {
+  if (params != defaultParams && params != "jdbot_diff_mppi_smac.yaml" &&
+      params != "jdbot_diff_dev.yaml" && params != "jdbot_diff_rpp.yaml")
+    return "不支持该导航参数文件";
+  fs::path config;
+  try {
+    config = fs::path(ament_index_cpp::get_package_share_directory("jdbot_navigation")) /
+             "config" / params;
+    if (!fs::is_regular_file(config) || !std::ifstream(config))
+      return "导航参数文件不存在或无法读取：" + params;
+  } catch (const std::exception&) {
+    return "无法读取 jdbot_navigation 的导航参数文件";
+  }
+  const auto file = library::lookup(dir, key);
+  if (file.empty()) return "地图不存在或图像文件无效";
+  auto& n = *impl;
+  n.key = key;
+  n.file = file.string();
+  n.params = config;
+  n.stage = Clock::now();
+  n.lastOdom = {};
+  n.ready = n.localized = n.waitingPose = false;
+  n.finish("");
+  return "";
+}
+
+bool Navigation::enabled() const { return !impl->key.empty(); }
+bool Navigation::hasServer() const { return enabled() && impl->nav2.active(); }
+bool Navigation::stopping() const { return impl->odometry.stopping() || impl->nav2.stopping(); }
+bool Navigation::busy() const { return !impl->owner.empty(); }
+
+bool Navigation::ready() const { return impl->ready && impl->hasOdom(); }
+bool Navigation::localized() const { return impl->localized; }
+bool Navigation::waitingPose() const { return impl->waitingPose; }
+const std::string& Navigation::mapFile() const { return impl->file; }
+void Navigation::invalidatePose() {
+  impl->waitingPose = impl->localized = false;
+  impl->status.clear();
+}
+
+void Navigation::cancel() {
+  if (!busy() || impl->cancellingNow()) return;
+  impl->cancelling = Clock::now();
+  impl->status = "取消中";
+  impl->drive->publish(Velocity{});
+  impl->requestCancel();
+}
+void Navigation::heartbeat(const std::string& id) {
+  if (id == impl->owner) impl->pulse = Clock::now();
+}
+void Navigation::shutdown() {
+  cancel();
+  impl->finish("");
+  impl->key.clear();
+  impl->params.clear();
+  impl->ready = impl->localized = impl->waitingPose = false;
+  impl->nav2.stop();
+  impl->odometry.stop();
+}
+
+std::string Navigation::tick(bool scan, bool chassis, bool grid, bool transform) {
+  auto& n = *impl;
+  const bool endedOdom = n.odometry.poll(), endedNav = n.nav2.poll();
+  if (!enabled()) return "";
+  const auto now = Clock::now();
+  if (endedOdom || endedNav) return "导航或里程计进程已退出，请检查日志";
+  if (!chassis) return "底盘连接中断，已停止导航";
+  if (scan && !n.odometry.active()) {
+    if (!n.odometry.start(
+            {"ros2", "launch", "cartographer_lidar_odometry", "lidar_odometry.launch.py"}))
+      return "无法启动激光里程计";
+    n.stage = now;
+  }
+  if (n.odometry.active() && now - std::max(n.stage, n.lastOdom) > 35s)
+    return "激光里程计 /odom 超时";
+  if (scan && n.hasOdom() && !n.nav2.active()) {
+    if (!n.nav2.start({"ros2", "launch", "jdbot_web", "web_nav.launch.xml", "map:=" + n.file,
+                       "params:=" + n.params.string()}))
+      return "无法启动 Nav2";
+    n.stage = now;
+  }
+  if (now - n.lastCheck > 150ms) {
+    n.ready = grid && scan && n.hasOdom() && n.initial->get_subscription_count() &&
+              n.navVelocity->get_publisher_count() && n.action->action_server_is_ready();
+    n.lastCheck = now;
+  }
+  if (hasServer() && !n.ready && now - n.stage > 100s) return "Nav2 未就绪，请检查地图和节点日志";
+  if (busy()) {
+    if (!scan || !n.hasOdom() || !transform || !n.ready || now - n.pulse > 2500ms) cancel();
+    if (n.cancellingNow() && now - n.cancelling > 2s) return "取消目标未确认，已关闭导航";
+    if (!n.handle && now - n.requested > 6s) return "Nav2 未确认目标，已关闭导航";
+  }
+  // AMCL may first integrate a buffered scan stamped before the user's reset.
+  // While stationary it then needs another update to publish a fresh pose.
+  if (n.waitingPose && now >= n.nextUpdate && n.updatePose->service_is_ready()) {
+    n.updatePose->prune_pending_requests();
+    n.updatePose->async_send_request(std::make_shared<std_srvs::srv::Empty::Request>());
+    n.nextUpdate = now + 1s;
+  }
+  if (n.waitingPose && now - n.requested > 8s) {
+    n.waitingPose = false;
+    n.status = "未收到定位更新，请重新设置初始位姿";
+  }
+  return "";
+}
+
+std::string Navigation::setPose(double x, double y, double yaw, const std::string& owner,
+                                bool automatic) {
+  auto& n = *impl;
+  if (!n.ready || busy()) return "Nav2 未就绪或已有目标";
+  geometry_msgs::msg::PoseStamped msg;
+  msg.header.frame_id = "map";
+  msg.header.stamp = n.node->now();
+  msg.pose.position.x = x;
+  msg.pose.position.y = y;
+  msg.pose.orientation.z = std::sin(yaw / 2);
+  msg.pose.orientation.w = std::cos(yaw / 2);
+  n.requested = Clock::now();
+  if (owner.empty()) {
+    Pose init;
+    init.header = msg.header;
+    init.pose.pose = msg.pose;
+    n.autoSeed = automatic;
+    n.seedX = x;
+    n.seedY = y;
+    n.seedYaw = yaw;
+    init.pose.covariance[0] = init.pose.covariance[7] = automatic ? 0.04 : 0.25;
+    init.pose.covariance[35] = automatic ? 0.03 : 0.0685;
+    n.localized = false;
+    n.waitingPose = true;
+    n.nextUpdate = n.requested + 400ms;
+    n.poseStamp = rclcpp::Time(msg.header.stamp).nanoseconds();
+    n.status = "等待 AMCL 定位更新";
+    n.initial->publish(init);
+  } else {
+    if (!n.localized) return "请先设置初始位姿";
+    if (Clock::now() - n.lastMotion < 500ms) return "请等待上一目标的速度输出结束";
+    for (auto& pub : n.node->get_publishers_info_by_topic("/cmd_vel")) {
+      if (pub.node_name() != "jdbot_web") return "其他节点正在发布底盘速度，无法接管导航";
+    }
+    n.owner = owner;
+    n.target = {x, y, yaw};
+    n.pulse = n.requested;
+    n.status = "发送目标中";
+    try {
+      n.send(msg);
+    } catch (const std::exception&) {
+      n.finish("发送目标失败");
+      return n.status;
+    }
+  }
+  return "";
+}
+
+json Navigation::state() const {
+  auto& n = *impl;
+  return {{"map", n.key},       {"odom", enabled() && n.hasOdom()},
+          {"ready", n.ready},   {"localized", n.localized},
+          {"status", n.status}, {"busy", busy()},
+          {"target", n.target}, {"distance", n.distance},
+          {"plan", n.route},    {"params", n.params.filename().string()}};
+}

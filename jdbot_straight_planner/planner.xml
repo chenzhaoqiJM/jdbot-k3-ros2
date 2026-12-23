@@ -1,0 +1,6 @@
+<library path="jdbot_straight_planner">
+  <class name="jdbot_straight_planner/StraightPlanner"
+         type="jdbot_straight_planner::StraightPlanner" base_class_type="nav2_core::GlobalPlanner">
+    <description>Direct route through clear space, otherwise use SmacPlanner2D.</description>
+  </class>
+</library>

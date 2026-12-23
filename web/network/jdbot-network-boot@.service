@@ -1,0 +1,18 @@
+[Unit]
+Description=Choose JDBot Wi-Fi or offline hotspot before chassis startup
+Wants=NetworkManager.service
+After=NetworkManager.service
+Before=jdbot-web@%i.service jdbot-network@%i.service
+RefuseManualStart=yes
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/jdbot-network boot
+RemainAfterExit=yes
+TimeoutStartSec=85
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
