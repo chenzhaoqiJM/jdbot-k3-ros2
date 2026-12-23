@@ -253,13 +253,14 @@ class Robot {
     scan.reset();
   }
 
-  Reply begin(const std::string& key = "", const std::string& params = "") {
+  Reply begin(const std::string& key = "", const std::string& params = "",
+              const std::string& method = "amcl") {
     if (mapping || nav.enabled() || nav.stopping() || lidar.active() || slam.active() ||
         saver.active())
       return error("请先停止当前的建图或导航任务");
     if (!online()) return error("底盘未就绪，请检查 /odom_base 和 /cmd_vel");
     if (!key.empty()) {
-      auto reason = nav.select(maps, key, params);
+      auto reason = nav.select(maps, key, params, method);
       if (!reason.empty()) return error(reason);
     }
     brake();
@@ -326,9 +327,8 @@ class Robot {
       stopSession("底盘进程已退出，请检查日志并重启服务");
     }
     bool lidarDone = lidar.poll(), slamDone = slam.poll();
-    const bool wasBusy = nav.busy();
-    auto reason =
-        nav.tick(scanning(), online(), !!navGrid, !wasBusy || !pose("base_footprint").is_null());
+    const auto robot = nav.busy() || nav.usesOfl() ? pose("base_footprint") : json(nullptr);
+    auto reason = nav.tick(scanning(), online(), !!navGrid, robot);
     if (nav.enabled()) {
       if (lidarDone || now - std::max(started, lastScan) > 30s)
         stopSession("导航雷达已退出或数据超时");
@@ -476,7 +476,8 @@ class Robot {
       if (path == "/nav/start") {
         const auto key = message.at("map").get<std::string>();
         if (key.empty()) return error("请选择地图");
-        return begin(key, message.value("params", Navigation::defaultParams));
+        return begin(key, message.value("params", Navigation::defaultParams),
+                     message.value("localization", std::string("amcl")));
       }
       if (path == "/nav/relocalize") {
         const auto stamp = message.at("stamp").get<int64_t>();

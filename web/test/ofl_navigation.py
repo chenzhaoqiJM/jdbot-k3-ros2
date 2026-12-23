@@ -1,0 +1,288 @@
+"""Exercise the Web binary, real OFL and Nav2 with synthetic scans and no drivers."""
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import build_opener, ProxyHandler, Request
+
+import numpy as np
+import rclpy
+from ament_index_python.packages import get_package_prefix
+from geometry_msgs.msg import TransformStamped, Twist
+from nav_msgs.msg import Odometry
+from sensor_msgs.msg import LaserScan
+from std_srvs.srv import Trigger
+from tf2_ros import TransformBroadcaster
+
+from auto_pose import fixture, raycast
+
+
+def run(tmp):
+    profile = Path(__file__).resolve().parents[1] / 'fastdds-loopback.xml'
+    assert profile.is_file()
+    os.environ.update(ROS_DOMAIN_ID='144', ROS_LOCALHOST_ONLY='0', RMW_IMPLEMENTATION='rmw_fastrtps_cpp',
+                      FASTRTPS_DEFAULT_PROFILES_FILE=str(profile))
+    rclpy.init()
+    node = rclpy.create_node('ofl_navigation_test')
+    grid, scan = fixture(tmp)
+    occupied = np.asarray(grid.data).reshape(grid.info.height, grid.info.width) > 0
+    lidar = node.create_publisher(LaserScan, '/scan', 1)
+    wheels = node.create_publisher(Odometry, '/odom_base', 1)
+    odom = node.create_publisher(Odometry, '/odom', 1)
+    sample = Odometry(child_frame_id='base_footprint')
+    sample.header.frame_id = 'odom'
+    sample.pose.pose.orientation.w = 1.
+    tf = TransformBroadcaster(node)
+    transform = TransformStamped(child_frame_id='base_footprint')
+    transform.header.frame_id = 'odom'
+    transform.transform.rotation.w = 1.
+    commands = []
+    node.create_subscription(Twist, '/test_vel', commands.append, 5)
+
+    send_tf = True
+
+    def sensors():
+        stamp = node.get_clock().now().to_msg()
+        sample.header.stamp = scan.header.stamp = transform.header.stamp = stamp
+        if send_tf:
+            tf.sendTransform(transform)
+        wheels.publish(sample)
+        odom.publish(sample)
+        lidar.publish(scan)
+
+    node.create_timer(.08, sensors)
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1', 0))
+        port = str(sock.getsockname()[1])
+    host = 'http://127.0.0.1:' + port
+    http = build_opener(ProxyHandler({}))
+
+    def request(path='/state', data=None, expected=200):
+        req = Request(host+path, None if data is None else json.dumps(data).encode(),
+                      {'Content-Type': 'application/json', 'Origin': host})
+        try:
+            with http.open(req, timeout=2) as resp:
+                assert expected == resp.status, path
+                return json.load(resp)
+        except HTTPError as exc:
+            assert exc.code == expected, (path, exc.code, exc.read())
+
+    def wait(condition, timeout=30):
+        deadline = time.monotonic() + timeout
+        s = None
+        while time.monotonic() < deadline:
+            rclpy.spin_once(node, timeout_sec=.02)
+            try:
+                s = request()
+                if condition(s):
+                    return s
+            except URLError:
+                pass
+        if s is None:
+            raise AssertionError('Web did not start')
+        raise AssertionError((s['nav'], s['issue'], node.get_node_names()))
+
+    def wait_active():
+        # Wait for the final navigation lifecycle transition before sending goals or stopping.
+        state = node.create_client(Trigger, '/lifecycle_manager_navigation/is_active')
+        wait(lambda s: state.service_is_ready())
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            query = state.call_async(Trigger.Request())
+            wait(lambda s: query.done(), 5)
+            if query.result().success:
+                break
+            retry = time.monotonic() + .25
+            wait(lambda s: time.monotonic() > retry)
+        else:
+            raise AssertionError('Nav2 did not activate')
+        node.destroy_client(state)
+
+    def locked(s):
+        return (s['nav']['ready'] and s['nav']['localized'] and s['pose'] and
+                not s['nav']['localization']['active'])
+
+    # Pass only the navigation launch through to ROS. Even if the Web launch
+    # commands change, no chassis, laser or serial driver is ever executed.
+    real_ros = shutil.which('ros2')
+    shim = tmp/'ros2'
+    shim.write_text('#!/bin/sh\nif [ "$1 $2 $3" = "launch jdbot_web web_nav.launch.xml" ]; then\n'
+                    f'  exec "{real_ros}" "$@"\nfi\nexec sleep 240\n')
+    shim.chmod(0o700)
+    env = dict(os.environ, HOME=str(tmp), JDBOT_NETWORK_DIR=str(tmp), JDBOT_BIND='127.0.0.1',
+               JDBOT_MAPS=str(tmp), JDBOT_PORT=port, PATH=str(tmp)+':'+os.environ['PATH'])
+    binary = Path(get_package_prefix('jdbot_web'))/'lib/jdbot_web/jdbot_web'
+    proc = subprocess.Popen([binary, '--ros-args', '-r', '/cmd_vel:=/test_vel'], env=env)
+    try:
+        wait(lambda s: s['online'])
+        selection = dict(map='saved/room', localization='ofl')
+        request('/nav/start', dict(selection, localization='unknown'), 409)
+        request('/nav/start', selection)
+        request('/nav/start', dict(selection, localization='amcl'), 409)
+        s = wait(locked, 55)
+        assert s['nav']['method'] == 'ofl' and 'amcl' not in node.get_node_names()
+        assert s['nav']['localization']['phase'] == 'tracking'
+        assert math.hypot(s['pose'][0]-.4, s['pose'][1]+.1) < .12, s['pose']
+        assert abs(s['pose'][2]) > 3.
+        print('OFL ready', s['pose'], flush=True)
+        request('/nav/relocalize', dict(stamp=s['stamp'], rev=s['grid']['rev']))
+        assert not request()['nav']['localized']
+        s = wait(locked)
+        request('/nav/initial', dict(rev=s['grid']['rev'], x=.4, y=-.1, yaw=3.14))
+        assert not request()['nav']['localized']
+        wait(locked)
+
+        def phase(s):
+            return s['nav']['localization']['phase']
+
+        def set_odom(x, heading=0.):
+            transform.transform.translation.x = sample.pose.pose.position.x = x
+            transform.transform.rotation.z = math.sin(heading/2)
+            transform.transform.rotation.w = math.cos(heading/2)
+            sample.pose.pose.orientation = transform.transform.rotation
+
+        def tracked(s):
+            return locked(s) and phase(s) == 'tracking'
+
+        # Move across the heading wrap. Give odometry a 12 cm translation bias
+        # to verify that scan matching really corrects the prior while tracking.
+        def move(fraction):
+            angle = math.radians(20*fraction)
+            frame = raycast(occupied, .4-.45*fraction, -.1, 179.8+20*fraction)
+            scan.ranges = frame.ranges
+            set_odom(.57*fraction, angle)
+            end = time.monotonic()+.18
+            wait(lambda s: time.monotonic() > end and locked(s))
+
+        for i in range(1, 11):
+            move(i/10)
+        s = wait(lambda s: locked(s) and abs(s['pose'][0]+.05) < .07 and
+                 abs(s['pose'][2]-math.radians(-160.2)) < .09)
+        print('OFL motion and drift correction PASS', s['pose'], flush=True)
+        for i in reversed(range(10)):
+            move(i/10)
+        wait_active()
+        s = wait(lambda s: locked(s) and abs(s['pose'][0]-.4) < .08)
+        saved = list(scan.ranges)
+
+        # Use the same viable but mismatched scan for every prediction test.
+        mismatched = [8.] * 360
+        scan.ranges = mismatched
+        before = wait(lambda s: locked(s) and phase(s) == 'predicting', 2)
+        def predicting(s):
+            assert locked(s) and phase(s) == 'predicting', s['nav']
+            return True
+
+        # Cross all former limits, then return to the start. A moving
+        # prediction must follow odometry, not freeze the last map pose.
+        for i in range(1, 61):
+            step = min(i, 60-i)
+            set_odom(.04*step, math.radians(5*step))
+            end = time.monotonic() + .12
+            s = wait(lambda s: predicting(s) and time.monotonic() >= end, 1)
+            if i == 30:
+                assert abs(s['pose'][0] - before['pose'][0] + 1.2) < .08, s['pose']
+                assert abs(s['pose'][2] - math.radians(-30.2)) < .15, s['pose']
+        assert abs(s['pose'][0] - before['pose'][0]) < .08
+        print('OFL continuous prediction over 2.4 m and 300 degrees PASS', flush=True)
+
+        # Only the isolated Web instance on /test_vel can receive this goal.
+        assert commands and all(not (v.linear.x or v.angular.z) for v in commands)
+        assert node.context.get_domain_id() == 144
+        # A new goal must be accepted even after a prolonged gap at rest.
+        end = time.monotonic() + 3.5
+        s = wait(lambda s: predicting(s) and time.monotonic() >= end, 5)
+        request('/nav/goal', dict(rev=s['grid']['rev'], x=-1., y=-.1, yaw=3.14,
+                                  id='test', stamp=s['stamp']))
+        wait(lambda s: s['nav']['busy'] and s['nav']['status'] == '导航中', 2)
+        commands.clear()
+
+        def still_navigating(s):
+            assert s['nav']['busy'] and locked(s), s['nav']
+            request('/nav/pulse', dict(id='test', stamp=s['stamp']))
+            return True
+
+        end = time.monotonic() + 4.
+        wait(lambda s: still_navigating(s) and predicting(s) and time.monotonic() >= end, 5)
+        scan.ranges = saved
+        wait(lambda s: still_navigating(s) and tracked(s), 2)
+        print('OFL new goal, continuous navigation and automatic return PASS', flush=True)
+        # Matching fails again while driving. Only a real input fault should stop it.
+        scan.ranges = mismatched
+        wait(lambda s: still_navigating(s) and phase(s) == 'predicting', 2)
+        scan.ranges = [float('inf')] * 360
+
+        def lost(s):
+            if not s['nav']['localized']:
+                return True
+            still_navigating(s)
+            return False
+
+        s = wait(lost, 2)
+        assert phase(s) in ('recovering', 'lost'), s['nav']
+        request('/nav/goal', dict(rev=s['grid']['rev'], x=0., y=0., yaw=0.,
+                                  id='test', stamp=s['stamp']), 409)
+        s = wait(lambda s: not s['nav']['busy'], 2)
+        assert s['nav']['status'] == '导航已取消', s['nav']
+        # The HTTP response can arrive before the stop command's DDS callback.
+        settled = time.monotonic() + .35
+        wait(lambda s: time.monotonic() >= settled and commands, 2)
+        assert commands[-1].linear.x == commands[-1].angular.z == 0, commands[-1]
+        commands.clear()
+        print('Active synthetic goal canceled on loss PASS')
+        scan.ranges = saved
+        assert not wait(tracked, 3)['nav']['busy']
+        print('OFL invalid scan cancellation and local recovery PASS', flush=True)
+        # Fresh scans and /odom messages alone must not authorize prediction
+        # when the time-aligned transform is unavailable.
+        send_tf = False
+        wait(lambda s: not s['nav']['localized'], 1.8)
+        send_tf = True
+        wait(tracked, 3)
+        print('OFL TF timeout PASS', flush=True)
+        set_odom(2.)
+        s = wait(lambda s: not s['nav']['localized'], 1.)
+        assert phase(s) != 'predicting'
+        wait(tracked, 5)
+        print('OFL invalid beams and odometry jump PASS', flush=True)
+        set_odom(0.)
+        wait(lambda s: not s['nav']['localized'], 1.)
+        wait(tracked, 5)
+        # Only after a sensor fault can local recovery fall back to a full search.
+        send_tf = False
+        wait(lambda s: phase(s) == 'recovering', 2)
+        scan.ranges = mismatched
+        send_tf = True
+        wait(lambda s: phase(s) in ('searching', 'failed'), 8)
+        scan.ranges = saved
+        wait(tracked, 5)
+        print('OFL global fallback PASS', flush=True)
+        request('/nav/stop', {})
+        wait(lambda s: not s['stopping'] and 'ofl' not in node.get_node_names())
+        request('/nav/start', dict(map='saved/room'))
+        s = wait(locked, 55)
+        assert s['nav']['method'] == 'amcl' and 'ofl' not in node.get_node_names()
+        assert 'amcl' in node.get_node_names()
+        wait_active()
+        print('AMCL ready', s['pose'], flush=True)
+        request('/nav/stop', {})
+        wait(lambda s: not s['stopping'])
+        assert not request()['nav']['busy']
+        assert all(not (v.linear.x or v.angular.z) for v in commands)
+    finally:
+        proc.terminate()
+        proc.wait(timeout=20)
+        node.destroy_node()
+        rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory() as folder:
+        run(Path(folder))
+    print('OFL and AMCL navigation PASS')

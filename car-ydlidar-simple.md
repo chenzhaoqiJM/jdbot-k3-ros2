@@ -70,7 +70,8 @@ ros2 launch jdbot_slam rtabmap_rgbd.launch.py
 ```bash
 cp my_map.* ~/jdbot_ws/jdbot-k3-ros2/jdbot_navigation/map/
 cd ~/jdbot_ws
-colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release --packages-select jdbot_navigation
+colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release --packages-select jdbot_ofl jdbot_straight_planner jdbot_navigation
+source install/setup.bash
 ```
 
 ### 启动底盘
@@ -98,6 +99,14 @@ ros2 launch cartographer_lidar_odometry lidar_odometry.launch.py
 ```bash
 ros2 launch jdbot_navigation lidar_nav2.launch.py
 ```
+
+独立启动默认使用 AMCL（`localization:=amcl`）。如需使用 OFL 全图定位和持续跟踪，先退出上一条导航命令，再保持小车静止并执行以下命令。两种模式只能运行一个，以免重复发布 `map → odom`。
+
+```bash
+ros2 launch jdbot_navigation lidar_nav2.launch.py localization:=ofl
+```
+
+使用 [Web 导航控制台](web/README.md#导航控制台) 时，在「定位方式」中选择即可，无需重复启动底盘、雷达、里程计或导航。
 
 默认使用 [fastdds-nav2.xml](jdbot_navigation/config/fastdds-nav2.xml)，保留局域网通信，申请 4 MiB 的接收缓冲区，将 Nav2 容器 `load_node` 的响应匹配等待上限设为 1 秒。若终端已设置 `FASTRTPS_DEFAULT_PROFILES_FILE`，优先使用指定文件。要恢复默认配置，可先执行 `unset FASTRTPS_DEFAULT_PROFILES_FILE`。
 

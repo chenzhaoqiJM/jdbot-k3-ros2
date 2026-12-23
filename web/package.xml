@@ -11,6 +11,8 @@
   <depend>rclcpp</depend>
   <depend>rclcpp_action</depend>
   <depend>nav2_msgs</depend>
+  <depend>jdbot_ofl</depend>
+  <depend>std_msgs</depend>
   <depend>std_srvs</depend>
   <depend>yaml-cpp</depend>
   <exec_depend>cartographer_lidar_odometry</exec_depend>

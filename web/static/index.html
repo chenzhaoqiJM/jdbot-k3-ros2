@@ -72,6 +72,11 @@
           <option value="jdbot_diff_dev.yaml" title="RPP + Smac 2D">jdbot_diff_dev.yaml</option>
           <option value="jdbot_diff_rpp.yaml" title="RPP + StraightPlanner">jdbot_diff_rpp.yaml</option>
         </select>
+        <label for="navLocalization">定位方式</label>
+        <select id="navLocalization" disabled>
+          <option value="amcl" selected>AMCL · OFL 初始定位（默认）</option>
+          <option value="ofl">OFL · 全图定位与持续跟踪</option>
+        </select>
         <button class="primary" id="navToggle" disabled>启动导航</button>
         <div id="navTools" hidden>
           <button id="goal" disabled>目标点</button>

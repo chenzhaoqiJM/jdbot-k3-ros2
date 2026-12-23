@@ -244,8 +244,13 @@ struct Localization::Impl {
 
 Localization::Localization(Navigation& n) : impl(std::make_unique<Impl>(n)) {}
 Localization::~Localization() = default;
-bool Localization::active() const { return impl->running; }
+bool Localization::active() const {
+  const auto& nav = impl->nav;
+  if (nav.usesOfl()) return !nav.localized() && nav.oflPhase() != "failed";
+  return impl->running;
+}
 void Localization::start(const std::string& file) {
+  if (impl->nav.usesOfl()) return;  // The OFL node owns both acquisition and tracking.
   impl->file = file;
   ++impl->session;
   impl->begin();
@@ -260,6 +265,7 @@ void Localization::reset() {
   s.matcher.submit({{}, ++s.session, {}, {}});
 }
 std::string Localization::retry() {
+  if (impl->nav.usesOfl()) return impl->nav.resetOfl();
   auto& s = *impl;
   if (s.file.empty() || !s.nav.ready() || s.nav.busy() || s.running || s.nav.waitingPose())
     return "请等待导航就绪、当前目标或定位结束";
@@ -267,6 +273,7 @@ std::string Localization::retry() {
   return "";
 }
 void Localization::manual() {
+  if (impl->nav.usesOfl()) return;
   impl->running = false;
   impl->phase = "manual";
   impl->message.clear();
@@ -282,6 +289,19 @@ void Localization::feedback(double v, double w) {
 }
 nlohmann::json Localization::state() const {
   const auto& s = *impl;
+  if (s.nav.usesOfl()) {
+    const auto phase = s.nav.oflPhase();
+    const char* hint = phase == "predicting" ? "正从上次匹配位置按激光里程计推算，匹配恢复后自动切回。请留意位置漂移。" :
+        phase == "recovering" ? "已暂停定位输出并取消目标，正在里程计预测位置附近重新匹配。请保持静止。" :
+        s.nav.localized() ? "OFL 持续跟踪中" :
+        !s.nav.canLocate() ? "等待雷达、里程计和定位节点" :
+        phase == "failed" ? "匹配可信度不足，正在重试。可手动标出位置和朝向。" :
+        phase == "manual" ? "正在验证手动位置，请保持静止" :
+        phase == "lost" ? "跟踪中断，已停止导航目标。请停稳，等待重新定位。" :
+        phase == "tracking" ? "正在同步地图坐标" : "OFL 全图搜索，请保持静止";
+    return {{"phase", phase}, {"active", active()}, {"waiting", s.nav.waitingPose()},
+            {"message", hint}};
+  }
   return {{"phase", s.phase},
           {"active", s.running},
           {"waiting", s.nav.waitingPose()},

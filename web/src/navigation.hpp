@@ -15,7 +15,11 @@ class Navigation {
   ~Navigation();
   static constexpr const char* defaultParams = "jdbot_diff_mppi_theta.yaml";
   std::string select(const std::filesystem::path& dir, const std::string& key,
-                     const std::string& params);
+                     const std::string& params, const std::string& method);
+  bool usesOfl() const;
+  bool canLocate() const;
+  std::string oflPhase() const;
+  std::string resetOfl();
   bool enabled() const;
   bool stopping() const;
   bool hasServer() const;
@@ -25,7 +29,7 @@ class Navigation {
   bool waitingPose() const;
   const std::string& mapFile() const;
   void invalidatePose();
-  std::string tick(bool scan, bool chassis, bool grid, bool transform);
+  std::string tick(bool scan, bool chassis, bool grid, const nlohmann::json& robot);
   void shutdown();
   void cancel();
   void heartbeat(const std::string& id);

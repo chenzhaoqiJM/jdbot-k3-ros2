@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.16)
+project(jdbot_ofl)
+find_package(ament_cmake REQUIRED)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
+find_package(OpenMP REQUIRED)
+find_package(yaml-cpp REQUIRED)
+set(ros_deps rclcpp tf2_ros geometry_msgs nav_msgs sensor_msgs std_msgs std_srvs)
+foreach(dep IN LISTS ros_deps)
+  find_package(${dep} REQUIRED)
+endforeach()
+
+add_library(matcher STATIC third_party/ofl/src/oriented_field_matcher.cpp
+  third_party/ofl/src/map_yaml_loader.cpp)
+target_compile_features(matcher PUBLIC cxx_std_17)
+target_include_directories(matcher PUBLIC
+  "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/third_party/ofl/include>"
+  "$<INSTALL_INTERFACE:include/${PROJECT_NAME}>")
+target_link_libraries(matcher PUBLIC ${OpenCV_LIBS} yaml-cpp OpenMP::OpenMP_CXX)
+install(TARGETS matcher EXPORT oflTargets ARCHIVE DESTINATION lib)
+install(DIRECTORY third_party/ofl/include/ DESTINATION include/${PROJECT_NAME})
+install(FILES third_party/ofl/LICENSE DESTINATION share/${PROJECT_NAME}/licenses RENAME OFL-MIT.txt)
+ament_export_targets(oflTargets)
+ament_export_dependencies(OpenCV OpenMP yaml-cpp)
+
+add_executable(ofl_localizer src/ofl_localizer.cpp)
+ament_target_dependencies(ofl_localizer ${ros_deps})
+target_link_libraries(ofl_localizer matcher)
+target_compile_options(ofl_localizer PRIVATE -Wall -Wextra -Wpedantic)
+install(TARGETS ofl_localizer DESTINATION lib/${PROJECT_NAME})
+ament_package()

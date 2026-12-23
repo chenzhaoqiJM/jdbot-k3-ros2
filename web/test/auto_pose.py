@@ -39,16 +39,20 @@ def fixture(directory):
     grid.info.origin.position.x, grid.info.origin.position.y = -5., -4.
     grid.info.origin.orientation.w = 1.
     grid.data = (100 * (image == 0)).flatten().tolist()
+    return grid, raycast(image == 0)
+
+
+def raycast(occupied, x_m=.4, y_m=-.1, yaw_deg=179.8):
     scan = LaserScan(angle_min=-math.pi, angle_increment=2*math.pi/360,
                      angle_max=math.pi, range_min=.1, range_max=12.)
     scan.header.frame_id = 'base_footprint'
-    # Pose (0.4, -0.1, 179.8 degrees), near the circular wraparound.
-    a = np.arange(360)*scan.angle_increment + scan.angle_min + math.radians(179.8)
+    # Default pose lies near the circular wraparound.
+    a = np.arange(360)*scan.angle_increment + scan.angle_min + math.radians(yaw_deg)
     d = np.arange(.11, 10, .012)
-    x = np.clip((108 + np.outer(np.cos(a), d)/.05).astype(int), 0, 231)
-    y = np.clip((78 + np.outer(np.sin(a), d)/.05).astype(int), 0, 175)
-    scan.ranges = d[np.argmax(image[y, x] == 0, axis=1)].tolist()
-    return grid, scan
+    x = np.clip(((x_m + 5.)/.05 + np.outer(np.cos(a), d)/.05).astype(int), 0, 231)
+    y = np.clip(((y_m + 4.)/.05 + np.outer(np.sin(a), d)/.05).astype(int), 0, 175)
+    scan.ranges = d[np.argmax(occupied[y, x], axis=1)].tolist()
+    return scan
 
 
 def run(tmp):

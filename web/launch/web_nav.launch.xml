@@ -1,6 +1,7 @@
 <launch>
   <arg name="map"/>
-  <!-- On K3 the shared Nav2 container hangs during shutdown. Stop nodes independently. -->
+  <arg name="localization" default="amcl"/>
+  <!-- Stop Web navigation nodes independently, including on older K3 images. -->
   <arg name="use_composition" default="False"/>
   <arg name="params" default="$(find-pkg-share jdbot_navigation)/config/jdbot_diff_mppi_theta.yaml"/>
   <!-- Keep Nav2's internal controller -> smoother connection unchanged. -->
@@ -8,6 +9,7 @@
   <set_remap from="behavior_server:cmd_vel" to="/jdbot_web/nav_cmd_vel"/>
   <include file="$(find-pkg-share jdbot_navigation)/launch/lidar_nav2.launch.py">
     <arg name="map" value="$(var map)"/>
+    <arg name="localization" value="$(var localization)"/>
     <arg name="params" value="$(var params)"/>
   </include>
 </launch>

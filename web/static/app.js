@@ -360,14 +360,15 @@ async function refreshMaps(preferred) {
 $('refresh').onclick = () => refreshMaps();
 $('mappingTab').onclick = () => { navTab = false; update(); };
 $('navTab').onclick = () => { navTab = true; update(); refreshMaps(); };
-for (const select of [$('maps'), $('navParams')]) {
+for (const select of [$('maps'), $('navParams'), $('navLocalization')]) {
   select.onfocus = () => halt();
   select.onchange = () => { select.blur(); update(); };
 }
 $('navToggle').onclick = () => {
   clearPick();
   if (state.nav.map) action('/nav/stop');
-  else action('/nav/start',{map:$('maps').value, params:$('navParams').value});
+  else action('/nav/start',{map:$('maps').value, params:$('navParams').value,
+                           localization:$('navLocalization').value});
 };
 $('relocalize').onclick = () => {
   if (!state.grid || busy || $('relocalize').disabled) return;
@@ -431,6 +432,8 @@ function updateNavigation(n,online) {
   $('maps').disabled = active || loadingMaps || !!pending;
   $('refresh').disabled = $('maps').disabled;
   $('navParams').disabled = active || !!pending;
+  $('navLocalization').disabled = active || !!pending;
+  if (active && n.method) $('navLocalization').value = n.method;
   if (active && n.params && $('navParams').value !== n.params) $('navParams').value = n.params;
   say('navAlgorithms', $('navParams').selectedOptions[0]?.title || '');
   if (active && $('maps').value !== n.map) $('maps').value = n.map;
@@ -442,18 +445,23 @@ function updateNavigation(n,online) {
   if (picking === 'goal' && (locating || !n.localized)) clearPick();
   $('autoPose').hidden = !active;
   $('autoPose').dataset.phase = loc.phase || 'idle';
-  say('poseLabel',loc.phase === 'failed' ? '定位未通过' : loc.waiting ? '等待确认' :
+  const ofl = n.method === 'ofl';
+  const predicting = ofl && loc.phase === 'predicting';
+  say('poseLabel',ofl ? (predicting ? '里程计推算中' : loc.phase === 'recovering' ? 'OFL 局部恢复中' : n.localized ? 'OFL 跟踪中' : loc.phase === 'lost' ? 'OFL 跟踪中断' :
+      loc.phase === 'failed' ? 'OFL 匹配未通过' : loc.waiting ? 'OFL 验证中' : 'OFL 定位中') :
+      loc.phase === 'failed' ? '定位未通过' : loc.waiting ? '等待确认' :
       loc.active ? '自动定位中' : n.localized ? (loc.phase === 'manual' ? '手动定位成功' : '自动定位成功') : '等待定位');
   const hint = picking === 'initial' ? '在地图上按住小车位置，向车头方向拖动。' :
+    ofl && (!n.localized || predicting) ? loc.message :
     n.busy ? '导航中，如需调整定位，请先取消目标。' :
     loc.active || loc.phase === 'failed' ? loc.message :
     n.localized ? '橙色激光点与墙线错位时，请重新定位。' : n.status || '可重新定位，或手动设置位置和朝向。';
   say('poseMessage',hint || '');
   $('navTools').hidden = !active;
-  const canPick = online && n.ready && !n.busy && !pending && state.grid && raster?.g.rev === state.grid.rev;
+  const canPick = online && (n.canLocate ?? n.ready) && !n.busy && !pending && state.grid && raster?.g.rev === state.grid.rev;
   $('relocalize').disabled = !canPick || !!locating || !!held.size || !!picking;
   $('initial').disabled = !canPick || !!loc.waiting || picking === 'goal';
-  $('goal').disabled = !canPick || locating || !n.localized || !state.pose || picking === 'initial';
+  $('goal').disabled = !canPick || !n.ready || locating || !n.localized || !state.pose || picking === 'initial';
   for (const type of ['initial','goal']) {
     $(type).classList.toggle('chosen',type===picking);
     say(type,type===picking ? '取消选点' : type==='initial' ? '手动定位' : '目标点');
@@ -470,7 +478,8 @@ function updateNavigation(n,online) {
   say('confirm',picking==='initial' ? '确认初始位姿' : '发送导航目标');
   $('cancelGoal').hidden = !n.busy;
   const stage = !active ? '等待选图' : !state.scan ? '等待雷达' : !n.odom ? '等待里程计' :
-    !state.grid ? '加载地图' : !n.ready ? '等待 Nav2' : n.busy ? n.status :
+    !state.grid ? '加载地图' : predicting ? '里程计推算中' : ofl && loc.phase === 'recovering' ? '局部恢复中' :
+    ofl && !n.localized ? (loc.phase === 'failed' ? '定位未通过' : 'OFL 定位中') : !n.ready ? '等待 Nav2' : n.busy ? n.status :
     locating ? '定位中' : loc.phase === 'failed' ? '定位未通过' : !n.localized ? '设置初始位姿' : !state.pose ? '等待定位' : '导航就绪';
   const position = marker ? [marker.x,marker.y,marker.yaw] : n.busy ? n.target : null;
   say('guide',position ? 'X '+position[0].toFixed(2)+' m　Y '+position[1].toFixed(2)+' m　'+
