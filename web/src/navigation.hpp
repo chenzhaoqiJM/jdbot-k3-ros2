@@ -16,10 +16,11 @@ class Navigation {
   static constexpr const char* defaultParams = "jdbot_diff_mppi_theta.yaml";
   std::string select(const std::filesystem::path& dir, const std::string& key,
                      const std::string& params, const std::string& method, bool composition);
-  bool usesOfl() const;
+  bool usesPrism() const;
+  bool selfLocalizing() const;
   bool canLocate() const;
-  std::string oflPhase() const;
-  std::string resetOfl();
+  std::string trackingPhase() const;
+  std::string resetSearch();
   bool enabled() const;
   bool stopping() const;
   bool hasServer() const;

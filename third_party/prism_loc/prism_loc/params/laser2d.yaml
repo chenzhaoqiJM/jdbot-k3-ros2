@@ -1,0 +1,57 @@
+/**:
+  ros__parameters:
+    backend: "laser2d"                # str: localization backend selector ("laser2d" | "ndt3d")
+    global_frame: "map"               # str: fixed map frame that map->odom is broadcast in
+    odom_frame: "odom"                # str: odometry frame (child of map in the TF tree)
+    base_frame: "base_link"           # str: robot body frame the pose estimate refers to
+    scan_topic: "/scan"               # str: LaserScan input topic (subscribed BEST_EFFORT)
+    map_topic: "/map"                 # str: OccupancyGrid map topic (transient_local latched)
+    min_particles: 500                # count: lower bound on the particle set size
+    max_particles: 2000               # count: upper bound on the particle set size
+    resample_threshold: 0.5           # fraction: resample when Neff < threshold * N (weights carry over while resampling is skipped; 0 = never resample, weights accumulate forever)
+    kld_err: 0.05                     # fraction: KLD max error bound between true/estimated distribution
+    kld_z: 2.33                       # unitless: upper standard-normal quantile for KLD (~0.99)
+    kld_bin_xy: 0.5                   # m: KLD histogram bin size in x and y
+    kld_bin_yaw: 0.17                 # rad: KLD histogram bin size in yaw (~10 deg)
+    update_min_d: 0.2                 # m: min translation before a filter update runs
+    update_min_a: 0.2                 # rad: min rotation before a filter update runs
+    update_min_period: 0.0            # s: also update after this much scan time if odometry moved >= 0.05 x update_min_d or update_min_a since the last update (0 = off; odometry drift counts as motion; raises CPU use when on)
+    transform_tolerance: 0.1          # s: future-dating added to the map->odom TF stamp
+    tf_broadcast: true                # bool: broadcast map->odom (false when another node owns it)
+    seed: 42                          # count: RNG seed for the particle filter
+    alpha1: 0.2                       # unitless: odometry noise, rotation from rotation
+    alpha2: 0.2                       # unitless: odometry noise, rotation from translation
+    alpha3: 0.2                       # unitless: odometry noise, translation from translation
+    alpha4: 0.2                       # unitless: odometry noise, translation from rotation
+    max_beams: 60                     # count: laser beams subsampled per likelihood evaluation
+    z_hit: 0.5                        # weight: likelihood-field mixture weight for a true hit
+    z_rand: 0.5                       # weight: likelihood-field mixture weight for random noise
+    sigma_hit: 0.2                    # m: std-dev of the Gaussian around obstacles in the field
+    likelihood_max_dist: 2.0          # m: max distance the likelihood field is computed out to
+    laser_min_range: 0.0             # m: min accepted beam range (0.0 = use LaserScan.range_min)
+    laser_max_range: 0.0             # m: max accepted beam range (0.0 = use LaserScan.range_max)
+    set_initial_pose: false           # bool: seed a Gaussian at initial_pose_* on startup
+    initial_pose_x: 0.0               # m: initial pose x (used when set_initial_pose is true)
+    initial_pose_y: 0.0               # m: initial pose y (used when set_initial_pose is true)
+    initial_pose_yaw: 0.0             # rad: initial pose yaw (used when set_initial_pose is true)
+    try_global_localization: false    # bool: run BBS global localization until first converged fix
+    bbs_global_window: true           # bool: size the search window from the map extent (whole map)
+    bbs_max_linear_window: 50.0       # m: cap on the per-axis +/- half-window when bbs_global_window
+    bbs_linear_window: 10.0           # m: +/- window about the map center when bbs_global_window is false
+    bbs_angular_window: 3.14159265    # rad: +/- yaw search window (default M_PI = full circle)
+    bbs_angular_step: 0.0175          # rad: yaw search resolution (~1 deg)
+    bbs_max_depth: 6                  # count: branch-and-bound pyramid levels
+    bbs_max_beams: 120                # count: laser beams subsampled for BBS scoring
+    bbs_min_score_fraction: 0.4       # fraction: min score/used-beams for a BBS match to be valid
+    bbs_verify_top_k: 8               # count: distinct BBS modes kept as relocalization hypotheses (1 = single-scan rule)
+    bbs_verify_scans: 9               # count: odometry-chained scans before the verifier decides (1 = single-scan rule)
+    bbs_verify_evidence_gain: 40.0    # 1/fraction: log-weight added per scan = gain * score fraction
+    bbs_verify_min_posterior: 0.9     # probability: posterior mass the best hypothesis needs to be committed
+    bbs_verify_nms_xy: 1.0            # m: modes closer than this (and within nms_yaw) are merged
+    bbs_verify_nms_yaw: 0.35          # rad: yaw radius of a mode
+    bbs_verify_track_linear_window: 0.3   # m: +/- per-axis local re-match window per hypothesis per scan
+    bbs_verify_track_angular_window: 0.1  # rad: +/- yaw local re-match window
+    startup_timeout_s: 30.0           # s: /diagnostics grace before a missing map/input/pose seed is an ERROR
+    input_timeout_s: 1.0              # s: /diagnostics ERROR when input stops for max(this, periods x input period)
+    input_timeout_periods: 5.0        # count: input periods of silence before /diagnostics reports input stopped
+    min_neff_fraction: 0.005          # fraction: /diagnostics WARN when Neff/N at an update falls below this (0 = off)

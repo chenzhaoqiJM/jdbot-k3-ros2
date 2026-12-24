@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use prism_loc in your research, please cite it as below."
+title: "prism_loc: a pluggable LiDAR localization stack for ROS 2"
+authors:
+  - family-names: Kang
+    given-names: Jung Mo
+    email: kangjmo91@gmail.com
+license: Apache-2.0
+repository-code: "https://github.com/kjungmo/prism_loc"
+preferred-citation:
+  type: article
+  title: "PRISM-Loc: Three LiDAR Localization Backends Behind One ROS 2 Contract, with Middleware-Free Estimator Cores"
+  authors:
+    - family-names: Kang
+      given-names: Jungmo
+      email: kangjmo91@gmail.com
+      orcid: "https://orcid.org/0009-0002-0394-1861"
+  journal: "Preprints"
+  year: 2026
+  doi: "10.20944/preprints202610.0391.v2"
+  url: "https://doi.org/10.20944/preprints202610.0391.v2"
+  notes: "Preprint, version 2, not peer reviewed. The repository manuscript (LaTeX sources and PDF under docs/paper/) remains a draft and may be ahead of the posted version; cite the exact source commit for reproducibility."

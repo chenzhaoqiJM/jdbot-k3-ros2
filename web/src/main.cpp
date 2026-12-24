@@ -329,7 +329,7 @@ class Robot {
       stopSession("底盘进程已退出，请检查日志并重启服务");
     }
     bool lidarDone = lidar.poll(), slamDone = slam.poll();
-    const auto robot = nav.busy() || nav.usesOfl() ? pose("base_footprint") : json(nullptr);
+    const auto robot = nav.busy() || nav.selfLocalizing() ? pose("base_footprint") : json(nullptr);
     auto reason = nav.tick(scanning(), online(), !!navGrid, robot);
     if (nav.enabled()) {
       if (lidarDone || now - std::max(started, lastScan) > 30s)

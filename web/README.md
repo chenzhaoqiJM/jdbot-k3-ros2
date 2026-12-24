@@ -107,11 +107,12 @@ systemctl is-enabled jdbot-web@k3car.service
 ## 导航控制台
 
 1. 如果正在建图，先保存地图并停止建图。点击「导航控制台」，选择地图。列表先显示 `~/jdbot_ws/maps/` 中的地图，再显示已安装的 `jdbot_navigation/map/` 地图。列表只识别文件名由英文字母、数字、下划线和短横线组成的 YAML，图像需存在于同一目录。外部复制地图后可点击「刷新」。
-2. 选择导航参数文件和「定位方式」，确认「Nav2 组件模式」设置后点击「启动导航」。默认参数为 `jdbot_diff_mppi_theta.yaml`。两种定位方式都可搭配四套导航参数。若要对比效果，保留相同的地图、参数文件和起始位置，先点「停止导航服务」，等待按钮恢复后再切换。
+2. 选择导航参数文件和「定位方式」，确认「Nav2 组件模式」设置后点击「启动导航」。默认参数为 `jdbot_diff_mppi_theta.yaml`。三种定位方式都可搭配四套导航参数。若要对比效果，保留相同的地图、参数文件和起始位置，先点「停止导航服务」，等待按钮恢复后再切换。
    - **OFL · 全图定位与持续跟踪（默认）**。由 `jdbot_ofl` 搜索初始位置、持续匹配激光并发布 `map → odom`，不启动 AMCL。
    - **AMCL · OFL 初始定位**。Web 用 OFL 搜索初始位置，之后由 AMCL 持续定位并发布 `map → odom`。
-   - **Nav2 组件模式（默认勾选）**。地图服务、选中的定位节点、生命周期管理器和导航节点加载到同一个 `nav2_container`。取消勾选则分进程启动。两个模式下底盘、雷达、激光里程计和 Web 仍独立运行。要更换模式，请先停止导航。
-3. 保持小车静止，查看「小车定位」面板。看到「自动定位成功」或「OFL 跟踪中」后，请核对蓝色箭头的位置、朝向和橙色激光点是否贴合地图墙线。定位不会下发导航目标。
+   - **OFL 全图初始化 + PRISM-Loc 持续跟踪**。OFL 负责初始定位和重新定位，PRISM-Loc 接手后独自发布 `map → odom`。
+   - **Nav2 组件模式（默认勾选）**。地图服务、选中的 OFL 或 AMCL 节点、生命周期管理器和导航节点加载到同一个 `nav2_container`。取消勾选则分进程启动。两个模式下底盘、雷达、激光里程计和 Web 仍独立运行。要更换模式，请先停止导航。
+3. 保持小车静止，查看「小车定位」面板。看到「自动定位成功」、「OFL 跟踪中」或「PRISM-Loc 跟踪中」后，请核对蓝色箭头的位置、朝向和橙色激光点是否贴合地图墙线。定位不会下发导航目标。
    - 选取目标点时，定位按钮会暂时禁用。手动定位时，目标点按钮会暂时禁用。点击「取消选点」即可切换操作。
    - 搬动过小车、位置有误或提示「定位未通过」时，停稳后点击「重新定位」。已有目标须先取消。重新定位会使上一位置失效，直到再次获得确认。
    - 若场地有对称走廊或环境变化大，可点「手动定位」，在地图空闲处按下小车实际位置，向车头方向拖动，再点「确认初始位姿」。单击的默认方向为地图正 X 轴，选错可重新拖动。OFL 模式会在手动指定的位置和朝向附近验证匹配结果。
@@ -121,13 +122,13 @@ systemctl is-enabled jdbot-web@k3car.service
 
 ### 自动定位的实现与限制
 
-Web 收到雷达扫描后运行 `ros2 launch cartographer_lidar_odometry lidar_odometry.launch.py`。收到有效的 `/odom` 后，`web_nav.launch.xml` 将地图、参数文件、定位方式和组件模式传给 `jdbot_navigation/lidar_nav2.launch.py`。轮式底盘使用 `/odom_base`，不发布里程计 TF。激光里程计发布 `odom → base_footprint`。两种方式共用 [OFL 匹配库](../jdbot_ofl/third_party/ofl/README.md)。
+Web 收到雷达扫描后运行 `ros2 launch cartographer_lidar_odometry lidar_odometry.launch.py`。收到有效的 `/odom` 后，`web_nav.launch.xml` 将地图、参数文件、定位方式和组件模式传给 `jdbot_navigation/lidar_nav2.launch.py`。轮式底盘使用 `/odom_base`，不发布里程计 TF。激光里程计发布 `odom → base_footprint`。OFL 和 AMCL 共用 [OFL 匹配库](../jdbot_ofl/third_party/ofl/README.md)。
 
-`POST /nav/start` 的 `localization` 字段接受 `ofl`（省略时的默认值）或 `amcl`，`use_composition` 接受布尔值，默认 `true`。例如 `{"map":"saved/my_map","localization":"amcl","use_composition":false}`。`GET /state` 返回 `nav.method`、`nav.use_composition`、`nav.localization.phase` 和 `nav.localized`。导航运行期间不能切换定位方式。
+`POST /nav/start` 的 `localization` 字段接受 `ofl`（省略时的默认值）、`amcl` 或 `ofl_prism`，`use_composition` 接受布尔值，默认 `true`。例如 `{"map":"saved/my_map","localization":"amcl","use_composition":false}`。`GET /state` 返回 `nav.method`、`nav.use_composition`、`nav.localization.phase` 和 `nav.localized`。导航运行期间不能切换定位方式。
 
 **OFL 参数和生命周期**
 
-四套激光导航参数文件都提供独立的 `ofl.ros__parameters` 段，示例见 [jdbot_diff_mppi_theta.yaml](../jdbot_navigation/config/jdbot_diff_mppi_theta.yaml)。本段仅在选择 OFL 持续跟踪时生效。AMCL 模式仍使用 Web 内置匹配器进行初始定位。
+四套激光导航参数文件都提供独立的 `ofl.ros__parameters` 段，示例见 [jdbot_diff_mppi_theta.yaml](../jdbot_navigation/config/jdbot_diff_mppi_theta.yaml)。OFL 持续跟踪和混合模式的全图初始化均使用这组参数。AMCL 模式仍使用 Web 内置匹配器进行初始定位。
 
 | 参数 | 默认值 | 用途 |
 | --- | --- | --- |
@@ -142,7 +143,7 @@ Web 收到雷达扫描后运行 `ros2 launch cartographer_lidar_odometry lidar_o
 
 Web 读取 `~/jdbot_ws/install/jdbot_navigation/share/jdbot_navigation/config/` 中选中的 YAML。参数在节点创建时读取，修改后重启导航即可。建议长期修改写入源码的 `jdbot_navigation/config/`，在工作区执行 `colcon build --packages-select jdbot_navigation` 更新安装目录，无需重新编译 C++。
 
-两种运行模式均由 `lifecycle_manager_localization` 依次配置、激活 `map_server` 与所选定位节点。OFL 停用时释放地图、传感器订阅和 TF 资源，重新激活后从当前地图重新定位。Web 停止组件模式时先停车，再请求导航和定位管理器依次关闭节点，超时则继续清理进程。
+两种运行模式均由 `lifecycle_manager_localization` 依次配置、激活 `map_server` 与所选的 OFL 或 AMCL 节点。混合模式下管理地图服务和 OFL，PRISM-Loc 以独立进程运行。OFL 停用时释放地图、传感器订阅和 TF 资源，重新激活后从当前地图重新定位。Web 停止组件模式时先停车，再请求导航和定位管理器依次关闭节点，超时则继续清理进程。
 
 **OFL 持续跟踪**
 
@@ -153,6 +154,13 @@ Web 读取 `~/jdbot_ws/install/jdbot_navigation/share/jdbot_navigation/config/` 
 - 在 `~/jdbot_ws/jdbot_web.log` 中搜索 `[ofl]` 可查看切换原因、候选得分、墙面失配比例、位姿修正量及停止推算时的时长、里程与转角。
 - 「重新定位」调用 `/ofl/global_localization` 进行全图搜索。「手动定位」通过 `/initialpose` 提供局部搜索起点。两种操作都要等定位结果与地图坐标变换一致才能发目标。
 
+**OFL 全图初始化 + PRISM-Loc 持续跟踪**
+
+- 选择 `ofl_prism` 后，OFL 使用所选导航 YAML 的 `ofl` 参数。启动文件为它开启 `seed_only`。车身停稳且三帧匹配一致后，OFL 通过 `/ofl/initialpose` 发送初值，随后停止逐帧匹配，不发布定位 TF。
+- PRISM-Loc 以独立进程读取 [prism_loc.yaml](../jdbot_navigation/config/prism_loc.yaml)。混合模式开启 `ofl_initialization`，关闭原生全图搜索、固定初值和原生重定位服务。收到初值后丢弃时间戳较早的扫描，在初值附近初始化粒子滤波。Web 要求新位姿与初值相差小于 15 cm 和约 8°，并等待地图 TF 与跟踪结果一致。
+- 「重新定位」调用 `/ofl/global_localization`，搜索时暂停原有 PRISM 输出并禁止发送目标。「手动定位」将 `/initialpose` 中的有效选点经 OFL 转交给 PRISM-Loc，跳过自动搜索。
+- Web 要求最新的 `/prism_loc/pose` 与地图 TF 一致，位姿停止更新超过 0.8 秒时取消目标。
+
 **AMCL 模式的初始定位**
 
 Web 在独立线程预载所选地图，匹配三帧新扫描，向 AMCL 提交一次中位位姿。重新定位复用当前会话的地图缓存。退出导航会丢弃未完成的结果。
@@ -160,7 +168,7 @@ Web 在独立线程预载所选地图，匹配三帧新扫描，向 AMCL 提交�
 - 轮速反馈须连续静止至少 0.6 秒。每帧至少 80 个有效点，使用 10 m 内的回波，按雷达 TF 转换到 `base_footprint`。候选分数比至少 1.05，墙面失配比例不超过 45%，候选及中位结果必须落在当前地图的已知空闲区。
 - 三帧相对中位位姿的偏差须在 10 cm 和 4° 内，角度跨越 ±180° 时按圆周计算。最多尝试六次匹配。导航就绪后整体超时 15 秒，AMCL 确认窗口最多 8 秒。自动结果还需新时间戳的 AMCL 位姿在 30 cm 和约 15° 范围内。地图到车身的坐标变换也须更新，并且与候选的偏差不能超过 15 cm 和 8°。未确认时禁止发送目标。
 
-两种模式下，高分都不能排除相似环境的误匹配。请先选对地图，再核对扫描与墙线。地图太大、遮挡严重、雷达数据过期或缺少坐标变换时请按提示检查，必要时手动定位。
+三种定位方式下，高分都不能排除相似环境的误匹配。请先选对地图，再核对扫描与墙线。地图太大、遮挡严重、雷达数据过期或缺少坐标变换时请按提示检查，必要时手动定位。
 
 **默认导航方案**　[MPPI + Theta*](../jdbot_navigation/config/jdbot_diff_mppi_theta.yaml) 为网页、未传 `params` 的 Web 请求和激光导航启动文件的默认配置。[MPPI + Smac 2D](../jdbot_navigation/config/jdbot_diff_mppi_smac.yaml) 仍可手动选择。两份文件互相独立，实际路径跟踪控制器均为 `nav2_mppi_controller::MPPIController`。默认方案使用 `nav2_theta_star_planner/ThetaStarPlanner`，全局地图为未知区边界增加膨胀代价。部分空旷直段更直，绕障转角可能更尖。两套 MPPI 参数均使用 K3 的车身轮廓，前端延伸至 0.12 m。
 
@@ -202,11 +210,11 @@ ros2 launch jdbot_navigation lidar_nav2.launch.py map:="$HOME/jdbot_ws/maps/room
 
 ## 更新与编译
 
-电脑端在 K3 仓库根目录执行，先确认车端对应源码无未保存的修改。同步 Web、OFL、直线规划插件和导航参数，保留车端已有的地图。
+电脑端在 K3 仓库根目录执行，先确认车端对应源码无未保存的修改。同步 Web、OFL、PRISM-Loc、直线规划插件和导航参数，保留车端已有的地图。
 
 ```bash
-rsync -aR web jdbot_ofl jdbot_straight_planner jdbot_navigation/package.xml \
-  jdbot_navigation/config/fastdds-nav2.xml jdbot_navigation/launch/lidar_nav2.launch.py \
+rsync -aR web third_party/prism_loc jdbot_ofl jdbot_straight_planner jdbot_navigation/package.xml \
+  jdbot_navigation/config/{fastdds-nav2.xml,prism_loc.yaml} jdbot_navigation/launch/{lidar_nav2.launch,localization_launch}.py \
   jdbot_navigation/config/jdbot_diff_{dev,rpp,mppi_theta,mppi_smac}.yaml \
   k3car@10.0.91.87:jdbot_ws/jdbot-k3-ros2/
 ```
@@ -217,13 +225,13 @@ rsync -aR web jdbot_ofl jdbot_straight_planner jdbot_navigation/package.xml \
 cd ~/jdbot_ws
 ./jdbot-k3-ros2/web/service.sh stop
 source /opt/ros/humble/setup.bash
-colcon build --packages-select jdbot_ofl jdbot_straight_planner jdbot_navigation jdbot_web --cmake-args -DCMAKE_BUILD_TYPE=Release
+colcon build --packages-select prism_loc_core prism_loc jdbot_ofl jdbot_straight_planner jdbot_navigation jdbot_web --cmake-args -DCMAKE_BUILD_TYPE=Release
 ./jdbot-k3-ros2/web/service.sh start
 ```
 
 ## 隔离测试
 
-在已编译工作区根目录执行。测试使用独立的 ROS 域、回环接口、重映射的测试速度话题和临时的 ros2 替身，不启动真实驱动。覆盖 K3 文档中的底盘启动命令、默认速度、调速、原地转向、速度越界、超时停车、过期指令、跨站请求、地图预览与 ZIP 导出、重命名、回收站恢复、同名保护、建图与导航互斥、四种导航参数及非法文件名校验、激光里程计及 Nav2 启动顺序。`ofl_navigation.py` 还会启动真实的 Nav2 进程，用模拟的激光和里程计验证两种定位方式的切换、容器组件清单、生命周期暂停和恢复、速度话题重映射、移动跟踪、漂移修正、持续推算、推算期间接收新目标、自动切回匹配、传感器异常停车、里程计突跳、局部与全图恢复。
+在已编译工作区根目录执行。测试使用独立的 ROS 域、回环接口、重映射的测试速度话题和临时的 ros2 替身，不启动真实驱动。覆盖 K3 文档中的底盘启动命令、默认速度、调速、原地转向、速度越界、超时停车、过期指令、跨站请求、地图预览与 ZIP 导出、重命名、回收站恢复、同名保护、建图与导航互斥、四种导航参数及非法文件名校验、激光里程计及 Nav2 启动顺序。`ofl_navigation.py` 还会启动真实的 Nav2 进程，用模拟的激光和里程计验证三种定位方式的切换、混合模式初值交接和重定位期间的目标拦截、手动定位、容器组件清单、生命周期暂停和恢复、速度话题重映射、移动跟踪、漂移修正、持续推算、推算期间接收新目标、自动切回匹配、传感器异常停车、里程计突跳、局部与全图恢复。
 
 ```bash
 source install/setup.bash
@@ -233,4 +241,6 @@ ctest --test-dir build/jdbot_straight_planner --output-on-failure
 /usr/bin/python3 -B jdbot-k3-ros2/web/test/auto_pose.py
 /usr/bin/python3 -B jdbot-k3-ros2/web/test/ofl_navigation.py
 /usr/bin/python3 -B jdbot-k3-ros2/web/test/ofl_navigation.py --standalone
+# 仅测试混合模式
+/usr/bin/python3 -B jdbot-k3-ros2/web/test/ofl_navigation.py --hybrid-only
 ```

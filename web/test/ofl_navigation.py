@@ -1,4 +1,4 @@
-"""Exercise the Web binary, real OFL and Nav2 with synthetic scans and no drivers."""
+"""Exercise the Web binary, real PRISM-Loc, OFL and Nav2 with synthetic scans and no drivers."""
 import argparse
 import json
 import math
@@ -16,7 +16,7 @@ import numpy as np
 import rclpy
 from ament_index_python.packages import get_package_prefix
 from composition_interfaces.srv import ListNodes
-from geometry_msgs.msg import TransformStamped, Twist
+from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped, Twist
 from lifecycle_msgs.msg import State
 from lifecycle_msgs.srv import GetState
 from nav2_msgs.srv import ManageLifecycleNodes
@@ -24,12 +24,12 @@ from rcl_interfaces.srv import GetParameters
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import LaserScan
 from std_srvs.srv import Trigger
-from tf2_ros import TransformBroadcaster
+from tf2_ros import StaticTransformBroadcaster, TransformBroadcaster
 
 from auto_pose import fixture, raycast
 
 
-def run(tmp, composed):
+def run(tmp, composed, hybrid_only=False):
     profile = Path(__file__).resolve().parents[1] / 'fastdds-loopback.xml'
     assert profile.is_file()
     os.environ.update(ROS_DOMAIN_ID='144', ROS_LOCALHOST_ONLY='0', RMW_IMPLEMENTATION='rmw_fastrtps_cpp',
@@ -125,8 +125,9 @@ def run(tmp, composed):
         assert ('nav2_container' in node.get_node_names()) == composed
         if composed:
             nodes = call(ListNodes, '/nav2_container/_container/list_nodes').full_node_names
-            assert {'/map_server', '/' + method, '/controller_server', '/planner_server',
+            assert {'/map_server', '/controller_server', '/planner_server',
                     '/lifecycle_manager_localization', '/bt_navigator'} <= set(nodes), nodes
+            assert '/' + method in nodes, nodes
         # No controller may bypass the Web goal ownership and stop checks.
         assert not node.get_publishers_info_by_topic('/cmd_vel')
         guarded = node.get_publishers_info_by_topic('/jdbot_web/nav_cmd_vel')
@@ -172,6 +173,78 @@ def run(tmp, composed):
         wait(lambda s: s['online'])
         selection = dict(map='saved/room', use_composition=composed)
         request('/nav/start', dict(selection, localization='unknown'), 409)
+        # Match the K3 mounting transform and the ignored rear sector of the YDLIDAR.
+        static = StaticTransformBroadcaster(node)
+        laser = TransformStamped(child_frame_id='laser_link')
+        laser.header.frame_id = 'base_footprint'
+        laser.header.stamp = node.get_clock().now().to_msg()
+        laser.transform.translation.x = .082
+        laser.transform.rotation.z = 1.
+        laser.transform.rotation.w = 0.
+        static.sendTransform(laser)
+
+        def k3_scan(x):
+            frame = raycast(occupied, x-.082, -.1, 359.8)
+            frame.header.frame_id = 'laser_link'
+            for i in range(105, 256):
+                frame.ranges[i] = math.inf
+            return frame
+
+        original = scan
+        scan = k3_scan(.4)
+        request('/nav/start', dict(selection, localization='prism_loc'), 409)
+        seeds = []
+        node.create_subscription(PoseWithCovarianceStamped, '/ofl/initialpose', seeds.append, 5)
+        request('/nav/start', dict(selection, localization='ofl_prism'))
+        s = wait(locked, 55)
+        assert s['nav']['method'] == 'ofl_prism' and len(seeds) == 1
+        assert math.hypot(s['pose'][0]-.4, s['pose'][1]+.1) < .15 and abs(s['pose'][2]) > 3., s['pose']
+        wait_active()
+        check_mode(s, 'ofl')
+        names = node.get_node_names()
+        assert names.count('map_server') == names.count('ofl') == names.count('prism_loc') == 1
+        assert 'amcl' not in names
+        assert 'ofl' not in {p.node_name for p in node.get_publishers_info_by_topic('/tf')}
+        assert 'prism_loc' in {p.node_name for p in node.get_publishers_info_by_topic('/tf')}
+        assert '/prism_loc/global_localization' not in dict(node.get_service_names_and_types_by_node('prism_loc', '/'))
+        req = GetParameters.Request(names=['ofl_initialization', 'try_global_localization'])
+        values = call(GetParameters, '/prism_loc/get_parameters', req).values
+        assert values[0].bool_value and not values[1].bool_value
+        print('Hybrid initial pose PASS', s['pose'], flush=True)
+        for distance in (.1, .2, .3):
+            transform.transform.translation.x = sample.pose.pose.position.x = distance
+            scan = k3_scan(.4-distance)
+            wait(lambda s: locked(s) and abs(s['pose'][0]-(.4-distance)) < .09, 5)
+        assert len(seeds) == 1
+        # The old PRISM estimate must stay blocked until OFL gets usable scans again.
+        scan.ranges = [math.inf]*360
+        s = request()
+        request('/nav/relocalize', dict(stamp=s['stamp'], rev=s['grid']['rev']))
+        assert not request()['nav']['localized']
+        s = wait(lambda s: s['nav']['localization']['phase'] == 'failed', 8)
+        assert not s['nav']['localized'] and len(seeds) == 1
+        request('/nav/goal', dict(rev=s['grid']['rev'], x=0., y=0., yaw=0.,
+                                  id='test', stamp=s['stamp']), 409)
+        scan = k3_scan(.1)
+        s = wait(locked, 15)
+        assert len(seeds) == 2 and abs(s['pose'][0]-.1) < .15, s['pose']
+        print('Hybrid motion and global reset PASS', s['pose'], flush=True)
+        request('/nav/initial', dict(rev=s['grid']['rev'], x=.1, y=-.1, yaw=3.14))
+        s = wait(locked)
+        assert len(seeds) == 3 and abs(seeds[-1].pose.pose.position.x-.1) < .001
+        send_tf = False
+        wait(lambda s: not s['nav']['localized'], 3)
+        send_tf = True
+        wait(locked, 6)
+        assert len(seeds) == 3
+        print('Hybrid manual pose and TF timeout PASS', flush=True)
+        request('/nav/stop', {})
+        wait(lambda s: not s['stopping'] and not {'prism_loc', 'ofl'}.intersection(node.get_node_names()))
+        assert all(not (v.linear.x or v.angular.z) for v in commands)
+        if hybrid_only:
+            return
+        transform.transform.translation.x = sample.pose.pose.position.x = 0.
+        scan = original
         request('/nav/start', selection)
         request('/nav/start', dict(selection, localization='amcl'), 409)
         s = wait(locked, 55)
@@ -340,7 +413,8 @@ def run(tmp, composed):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--standalone', action='store_true')
+    parser.add_argument('--hybrid-only', action='store_true')
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        run(Path(folder), not args.standalone)
-    print('OFL and AMCL navigation PASS')
+        run(Path(folder), not args.standalone, args.hybrid_only)
+    print('Navigation test PASS')

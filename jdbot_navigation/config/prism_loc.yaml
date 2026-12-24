@@ -1,0 +1,23 @@
+prism_loc:
+  ros__parameters:
+    backend: laser2d
+    global_frame: map
+    odom_frame: odom
+    base_frame: base_footprint
+    scan_topic: /scan
+    map_topic: /map
+    tf_broadcast: true
+    transform_tolerance: 0.2
+
+    # 全图定位和重新定位交给 OFL，PRISM-Loc 只接收初值并持续跟踪。
+    ofl_initialization: true
+    set_initial_pose: false
+    try_global_localization: false
+
+    # 确认位置后采用似然场粒子滤波，未达到更新阈值时按激光里程计推算。
+    min_particles: 500
+    max_particles: 2000
+    update_min_d: 0.10
+    update_min_a: 0.10
+    max_beams: 60
+    laser_max_range: 10.0

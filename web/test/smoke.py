@@ -268,12 +268,14 @@ def test_web():
             wait_for(lambda: not request("/state")["stopping"])
             assert not request("/state")["nav"]["map"]
             assert not request("/state")["nav"]["params"]
-            for params in (smac, dev, rpp):
-                request("/nav/start", dict(selection, params=params, localization="amcl",
+            request("/nav/start", dict(selection, localization="prism_loc"), 409)
+            assert not request("/state")["nav"]["map"]
+            for params, method in ((smac, "ofl"), (dev, "ofl_prism"), (rpp, "amcl")):
+                request("/nav/start", dict(selection, params=params, localization=method,
                                            use_composition=False))
                 assert request("/state")["nav"]["params"] == params
-                assert request("/state")["nav"]["method"] == "amcl"
-                wait_for(lambda: command + params + " localization:=amcl use_composition:=False"
+                assert request("/state")["nav"]["method"] == method
+                wait_for(lambda: command + params + f" localization:={method} use_composition:=False"
                          in log.read_text().splitlines())
                 request("/nav/stop", {})
                 wait_for(lambda: not request("/state")["stopping"])

@@ -13,7 +13,7 @@ from nav2_common.launch import RewrittenYaml
 
 
 def generate_launch_description():
-    """定位和导航共用参数文件，开启组件模式时也共用 Nav2 容器."""
+    """选择定位节点，按需启动 Nav2 组件容器."""
     share = get_package_share_directory('jdbot_navigation')
     config = os.path.join(share, 'config')
     nav2 = get_package_share_directory('nav2_bringup')
@@ -32,7 +32,8 @@ def generate_launch_description():
         DeclareLaunchArgument('map', default_value=os.path.join(share, 'map', 'my_map.yaml')),
         DeclareLaunchArgument('params', default_value=os.path.join(
             config, 'jdbot_diff_mppi_theta.yaml')),
-        DeclareLaunchArgument('localization', default_value='ofl', choices=['ofl', 'amcl']),
+        DeclareLaunchArgument('localization', default_value='ofl',
+                              choices=['ofl', 'amcl', 'ofl_prism']),
         DeclareLaunchArgument('use_composition', default_value='True', choices=['True', 'False']),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
         DeclareLaunchArgument('autostart', default_value='true'),

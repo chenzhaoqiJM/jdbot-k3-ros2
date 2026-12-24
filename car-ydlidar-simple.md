@@ -100,13 +100,19 @@ ros2 launch cartographer_lidar_odometry lidar_odometry.launch.py
 ros2 launch jdbot_navigation lidar_nav2.launch.py
 ```
 
-独立启动默认使用 OFL 全图定位和持续跟踪（`localization:=ofl`）。如需使用 AMCL，先退出上一条导航命令，再保持小车静止并执行以下命令。两种模式只能运行一个，以免重复发布 `map → odom`。
+独立启动默认使用 OFL 全图定位和持续跟踪（`localization:=ofl`）。如需使用 AMCL，先退出上一条导航命令，再保持小车静止并执行以下命令。三种定位方式每次只能运行一个，以免重复发布 `map → odom`。
 
 ```bash
 ros2 launch jdbot_navigation lidar_nav2.launch.py localization:=amcl use_composition:=True
 ```
 
-两个定位节点都支持 `use_composition:=True`（默认，加载到 `nav2_container`）和 `use_composition:=False`（独立进程）。参数文件由 `params:=/绝对路径/文件.yaml` 指定。OFL 从 `ofl.ros__parameters` 读取[匹配和里程计推算参数](web/README.md#自动定位的实现与限制)，默认使用 [MPPI + Theta* 配置](jdbot_navigation/config/jdbot_diff_mppi_theta.yaml)。定位由 Nav2 生命周期管理器自动激活。
+如需使用 OFL 完成全图初始化，再交由 PRISM-Loc 持续跟踪，请先退出已有导航。启动后保持静止，OFL 连续三帧确认后自动交接。重新定位由 `/ofl/global_localization` 触发。
+
+```bash
+ros2 launch jdbot_navigation lidar_nav2.launch.py localization:=ofl_prism use_composition:=True
+```
+
+OFL 和 AMCL 都支持 `use_composition:=True`（默认，加载到 `nav2_container`）和 `use_composition:=False`（独立进程）。参数文件由 `params:=/绝对路径/文件.yaml` 指定。OFL 从 `ofl.ros__parameters` 读取[匹配和里程计推算参数](web/README.md#自动定位的实现与限制)，默认使用 [MPPI + Theta* 配置](jdbot_navigation/config/jdbot_diff_mppi_theta.yaml)。定位由 Nav2 生命周期管理器自动激活。
 
 使用默认的 OFL 模式时，可在同一 ROS 域内检查组件及 OFL 生命周期状态。
 

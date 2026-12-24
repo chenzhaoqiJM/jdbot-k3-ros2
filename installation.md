@@ -8,7 +8,7 @@ ros-humble-cartographer ros-humble-cartographer-ros ros-humble-nav2* 'ros-humble
 ros-humble-aruco-markers-msgs ros-humble-realsense2-camera ros-dev-tools ros-humble-desktop \
 udev git cmake ninja-build build-essential patchelf libboost-serialization-dev libssl-dev libsuitesparse-dev \
 libglew-dev libepoxy-dev libjpeg-dev libpng-dev libtiff-dev wget \
-libeigen3-dev
+libeigen3-dev libpcl-dev ros-humble-pcl-conversions ros-humble-diagnostic-msgs
 ```
 
 ## 安装 YDLIDAR SDK

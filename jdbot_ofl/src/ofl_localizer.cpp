@@ -76,7 +76,8 @@ class Localizer : public nav2_util::LifecycleNode {
   ofl::MatcherParams params;
   double wallLimit, scoreRatio, gain, tolerance;
   int64_t minPoints, confirmFrames;
-  bool fallback;
+  bool fallback, seedOnly;
+  rclcpp_lifecycle::LifecyclePublisher<Initial>::SharedPtr initialPose;
   rclcpp::Subscription<Grid>::SharedPtr maps;
   rclcpp::Subscription<Scan>::SharedPtr scans;
   rclcpp::Subscription<Initial>::SharedPtr seeds;
@@ -214,7 +215,15 @@ class Localizer : public nav2_util::LifecycleNode {
     lastOutput = Clock::now();
   }
 
+  // 混合模式只给 PRISM-Loc 一次初值。交接后不做逐帧匹配，也不广播 TF。
+  void handoff(Initial msg) {
+    msg.header.stamp = now();
+    initialPose->publish(msg);
+    state("seeded");
+  }
+
   void match(const Scan& scan) {
+    if (seedOnly && phase == "seeded") return;
     if (!engine || Clock::now() < nextSearch) return;
     const rclcpp::Time start(scan.header.stamp);
     if (start.nanoseconds() <= lastScan || scan.ranges.empty()) return;
@@ -313,6 +322,16 @@ class Localizer : public nav2_util::LifecycleNode {
       consistent = 0;
       return predict(prior, stamp);
     }
+    if (seedOnly) {
+      Initial seed;
+      seed.header.frame_id = globalFrame;
+      seed.pose.pose.position.x = corrected.x;
+      seed.pose.pose.position.y = corrected.y;
+      seed.pose.pose.orientation = rotation(corrected.yaw);
+      seed.pose.covariance[0] = seed.pose.covariance[7] = .01;
+      seed.pose.covariance[35] = .005;
+      return handoff(seed);
+    }
     if (phase == "predicting")
       RCLCPP_INFO(get_logger(), "OFL map match restored after %.2fs, %.2fm, %.1f deg", elapsed(),
                   distance, turn / rad);
@@ -339,6 +358,7 @@ class Localizer : public nav2_util::LifecycleNode {
     watchdog.reset();
     scans.reset();
     seeds.reset();
+    initialPose.reset();
     reset.reset();
     maps.reset();
     broadcaster.reset();
@@ -372,6 +392,7 @@ class Localizer : public nav2_util::LifecycleNode {
     scoreRatio = setting("min_score_ratio", 1.05);
     gain = setting("correction_gain", .35);
     fallback = setting("enable_odom_fallback", true);
+    seedOnly = setting("seed_only", false);
     confirmFrames = setting<int64_t>("recovery_confirm_frames", 2);
     tolerance = setting("transform_tolerance", .4);
   }
@@ -406,7 +427,12 @@ class Localizer : public nav2_util::LifecycleNode {
   Result on_activate(const State&) override {
     buffer = std::make_unique<tf2_ros::Buffer>(get_clock());
     listener = std::make_unique<tf2_ros::TransformListener>(*buffer, this);
-    broadcaster = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
+    if (seedOnly) {
+      initialPose = create_publisher<Initial>("ofl/initialpose", rclcpp::QoS(1).transient_local());
+      initialPose->on_activate();
+    } else {
+      broadcaster = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
+    }
     fixes->on_activate();
     states->on_activate();
     restart("searching");
@@ -417,6 +443,7 @@ class Localizer : public nav2_util::LifecycleNode {
       const auto& p = m->pose.pose;
       const Pose seed{p.position.x, p.position.y, yaw(p.orientation)};
       if (!freeCell(seed)) return;
+      if (seedOnly) return handoff(*m);
       restart("manual");
       manual = seed;
     });

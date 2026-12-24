@@ -548,13 +548,17 @@ function updateNavigation(n,online) {
   $('autoPose').hidden = !active;
   $('autoPose').dataset.phase = loc.phase || 'idle';
   const ofl = n.method === 'ofl';
+  const hybrid = n.method === 'ofl_prism';
   const predicting = ofl && loc.phase === 'predicting';
-  say('poseLabel',ofl ? (predicting ? '里程计推算中' : loc.phase === 'recovering' ? 'OFL 局部恢复中' : n.localized ? 'OFL 跟踪中' : loc.phase === 'lost' ? 'OFL 跟踪中断' :
+  say('poseLabel',hybrid ? (n.localized ? 'PRISM-Loc 跟踪中' : loc.phase === 'lost' ? 'PRISM-Loc 跟踪中断' :
+      loc.phase === 'failed' ? '定位未通过' : loc.phase === 'searching' ? 'OFL 全图定位中' :
+      'PRISM-Loc 确认中') :
+      ofl ? (predicting ? '里程计推算中' : loc.phase === 'recovering' ? 'OFL 局部恢复中' : n.localized ? 'OFL 跟踪中' : loc.phase === 'lost' ? 'OFL 跟踪中断' :
       loc.phase === 'failed' ? 'OFL 匹配未通过' : loc.waiting ? 'OFL 验证中' : 'OFL 定位中') :
       loc.phase === 'failed' ? '定位未通过' : loc.waiting ? '等待确认' :
       loc.active ? '自动定位中' : n.localized ? (loc.phase === 'manual' ? '手动定位成功' : '自动定位成功') : '等待定位');
   const hint = picking === 'initial' ? '在地图上按住小车位置，向车头方向拖动。' :
-    ofl && (!n.localized || predicting) ? loc.message :
+    (ofl || hybrid) && (!n.localized || predicting) ? loc.message :
     n.busy ? '导航中，如需调整定位，请先取消目标。' :
     loc.active || loc.phase === 'failed' ? loc.message :
     n.localized ? '橙色激光点与墙线错位时，请重新定位。' : n.status || '可重新定位，或手动设置位置和朝向。';
@@ -581,7 +585,7 @@ function updateNavigation(n,online) {
   $('cancelGoal').hidden = !n.busy;
   const stage = !active ? '等待选图' : !state.scan ? '等待雷达' : !n.odom ? '等待里程计' :
     !state.grid ? '加载地图' : predicting ? '里程计推算中' : ofl && loc.phase === 'recovering' ? '局部恢复中' :
-    ofl && !n.localized ? (loc.phase === 'failed' ? '定位未通过' : 'OFL 定位中') : !n.ready ? '等待 Nav2' : n.busy ? n.status :
+    hybrid && !n.localized ? $('poseLabel').textContent : ofl && !n.localized ? (loc.phase === 'failed' ? '定位未通过' : 'OFL 定位中') : !n.ready ? '等待 Nav2' : n.busy ? n.status :
     locating ? '定位中' : loc.phase === 'failed' ? '定位未通过' : !n.localized ? '设置初始位姿' : !state.pose ? '等待定位' : '导航就绪';
   const position = marker ? [marker.x,marker.y,marker.yaw] : n.busy ? n.target : null;
   say('guide',position ? 'X '+position[0].toFixed(2)+' m　Y '+position[1].toFixed(2)+' m　'+

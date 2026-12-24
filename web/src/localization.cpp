@@ -246,11 +246,11 @@ Localization::Localization(Navigation& n) : impl(std::make_unique<Impl>(n)) {}
 Localization::~Localization() = default;
 bool Localization::active() const {
   const auto& nav = impl->nav;
-  if (nav.usesOfl()) return !nav.localized() && nav.oflPhase() != "failed";
+  if (nav.selfLocalizing()) return !nav.localized() && nav.trackingPhase() != "failed";
   return impl->running;
 }
 void Localization::start(const std::string& file) {
-  if (impl->nav.usesOfl()) return;  // The OFL node owns both acquisition and tracking.
+  if (impl->nav.selfLocalizing()) return;  // The selected node owns both acquisition and tracking.
   impl->file = file;
   ++impl->session;
   impl->begin();
@@ -265,7 +265,7 @@ void Localization::reset() {
   s.matcher.submit({{}, ++s.session, {}, {}});
 }
 std::string Localization::retry() {
-  if (impl->nav.usesOfl()) return impl->nav.resetOfl();
+  if (impl->nav.selfLocalizing()) return impl->nav.resetSearch();
   auto& s = *impl;
   if (s.file.empty() || !s.nav.ready() || s.nav.busy() || s.running || s.nav.waitingPose())
     return "请等待导航就绪、当前目标或定位结束";
@@ -273,7 +273,7 @@ std::string Localization::retry() {
   return "";
 }
 void Localization::manual() {
-  if (impl->nav.usesOfl()) return;
+  if (impl->nav.selfLocalizing()) return;
   impl->running = false;
   impl->phase = "manual";
   impl->message.clear();
@@ -289,8 +289,20 @@ void Localization::feedback(double v, double w) {
 }
 nlohmann::json Localization::state() const {
   const auto& s = *impl;
-  if (s.nav.usesOfl()) {
-    const auto phase = s.nav.oflPhase();
+  if (s.nav.selfLocalizing()) {
+    const auto phase = s.nav.trackingPhase();
+    if (s.nav.usesPrism()) {
+      const char* hint = s.nav.localized() ? "PRISM-Loc 持续跟踪中" :
+          !s.nav.canLocate() ? "等待雷达、里程计和定位节点" :
+          phase == "failed" ? "未确认位置。请重新定位或手动标出位置和朝向。" :
+          phase == "manual" ? "正在处理手动位置，请保持静止" :
+          phase == "lost" ? "定位更新中断，已取消目标。请检查传感器或重新定位。" :
+          phase == "tracking" ? "正在同步地图坐标" :
+          phase == "confirming" ? "初始位姿已发送，等待 PRISM-Loc 确认" :
+          "OFL 正在全图搜索，请保持静止";
+      return {{"phase", phase}, {"active", active()}, {"waiting", s.nav.waitingPose()},
+              {"message", hint}};
+    }
     const char* hint = phase == "predicting" ? "正从上次匹配位置按激光里程计推算，匹配恢复后自动切回。请留意位置漂移。" :
         phase == "recovering" ? "已暂停定位输出并取消目标，正在里程计预测位置附近重新匹配。请保持静止。" :
         s.nav.localized() ? "OFL 持续跟踪中" :

@@ -36,7 +36,7 @@ struct Navigation::Impl {
   rclcpp::Publisher<Pose>::SharedPtr initial;
   rclcpp::Client<std_srvs::srv::Empty>::SharedPtr updatePose;
   Clock::time_point nextUpdate{};
-  rclcpp::Subscription<Pose>::SharedPtr amcl;
+  rclcpp::Subscription<Pose>::SharedPtr amcl, prismPose, oflSeed;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr oflPose;
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr oflState;
   rclcpp::Client<std_srvs::srv::Empty>::SharedPtr globalSearch;
@@ -126,7 +126,7 @@ struct Navigation::Impl {
         "/jdbot_web/nav_cmd_vel", 1, [this](Velocity::ConstSharedPtr cmd) {
           if (cmd->linear.x != 0 || cmd->angular.z != 0) lastMotion = Clock::now();
           if (handle && !cancellingNow() && ready && localized && hasOdom() &&
-              (method != "ofl" || freshFix()) && Clock::now() - pulse < 2500ms)
+              (method == "amcl" || freshFix()) && Clock::now() - pulse < 2500ms)
             drive->publish(*cmd);
         });
     action = rclcpp_action::create_client<Navigate>(node, "/navigate_to_pose");
@@ -147,10 +147,42 @@ struct Navigation::Impl {
             status = autoSeed ? "自动定位成功，请核对激光点与墙线" : "已收到定位更新，请核对位置";
           }
         });
+    // 混合模式先等 OFL 发布本次初值。重定位时不能使用旧的 PRISM 位姿。
+    oflSeed = node->create_subscription<Pose>(
+        "/ofl/initialpose", rclcpp::QoS(1).transient_local(), [this](Pose::ConstSharedPtr msg) {
+          const auto stamp = rclcpp::Time(msg->header.stamp).nanoseconds();
+          if (method != "ofl_prism" || !nav2.active() || msg->header.frame_id != "map" ||
+              stamp < poseStamp) return;
+          const auto& p = msg->pose.pose;
+          seedX = p.position.x;
+          seedY = p.position.y;
+          seedYaw = 2 * std::atan2(p.orientation.z, p.orientation.w);
+          poseStamp = stamp;
+          requested = Clock::now();
+          lastFix = {};
+          lost = lost || localized;
+          localized = false;
+          waitingPose = true;
+          tracking = "confirming";
+        });
+    prismPose = node->create_subscription<Pose>(
+        "/prism_loc/pose", 1, [this](Pose::ConstSharedPtr msg) {
+          if (method != "ofl_prism" || !nav2.active()) return;
+          if (tracking == "confirming") {
+            const auto& p = msg->pose.pose;
+            const double yaw = 2 * std::atan2(p.orientation.z, p.orientation.w);
+            if (!(std::hypot(p.position.x - seedX, p.position.y - seedY) < .15 &&
+                  std::abs(std::remainder(yaw - seedYaw, 2*M_PI)) < .14)) return;
+          } else if (tracking != "tracking" && tracking != "lost") return;
+          if (acceptFix(msg->header, msg->pose.pose)) tracking = "tracking";
+        });
     globalSearch = node->create_client<std_srvs::srv::Empty>("/ofl/global_localization");
     oflState = node->create_subscription<std_msgs::msg::String>(
         "/ofl/status", 10, [this](std_msgs::msg::String::ConstSharedPtr msg) {
-          if (method != "ofl" || !nav2.active()) return;
+          if (!nav2.active()) return;
+          if (method == "ofl_prism") {
+            if (msg->data == "seeded") return;  // 实际初值从 /ofl/initialpose 获取。
+          } else if (method != "ofl") return;
           tracking = msg->data;
           if (!hasEstimate()) {
             // Latch a loss across callbacks, even when a new fix arrives before tick().
@@ -161,12 +193,7 @@ struct Navigation::Impl {
         });
     oflPose = node->create_subscription<geometry_msgs::msg::PoseStamped>(
         "/ofl/pose", 1, [this](geometry_msgs::msg::PoseStamped::ConstSharedPtr msg) {
-          if (method != "ofl" || !nav2.active() || msg->header.frame_id != "map") return;
-          const auto stamp = rclcpp::Time(msg->header.stamp);
-          const auto age = (node->now() - stamp).seconds();
-          if (stamp.nanoseconds() < poseStamp || age > .6 || age < -.1) return;
-          fix = msg->pose;
-          lastFix = Clock::now();
+          if (method == "ofl" && nav2.active()) acceptFix(msg->header, msg->pose);
         });
     odom = node->create_subscription<Odom>(
         "/odom", rclcpp::SensorDataQoS(), [this](Odom::ConstSharedPtr msg) {
@@ -182,6 +209,15 @@ struct Navigation::Impl {
         route.push_back({p.x, p.y});
       }
     });
+  }
+  bool acceptFix(const std_msgs::msg::Header& header, const geometry_msgs::msg::Pose& pose) {
+    const rclcpp::Time stamp(header.stamp);
+    const double age = (node->now() - stamp).seconds();
+    if (header.frame_id != "map" || stamp.nanoseconds() < poseStamp || age > .6 || age < -.1)
+      return false;
+    fix = pose;
+    lastFix = Clock::now();
+    return true;
   }
   bool hasOdom() const { return Clock::now() - lastOdom < 1500ms; }
   bool cancellingNow() const { return cancelling != Clock::time_point{}; }
@@ -240,7 +276,14 @@ Navigation::~Navigation() = default;
 
 std::string Navigation::select(const fs::path& dir, const std::string& key,
                                const std::string& params, const std::string& method, bool composition) {
-  if (method != "amcl" && method != "ofl") return "不支持该定位方式";
+  if (method != "amcl" && method != "ofl" && method != "ofl_prism") return "不支持该定位方式";
+  if (method == "ofl_prism") {
+    try {
+      ament_index_cpp::get_package_share_directory("prism_loc");
+    } catch (const std::exception&) {
+      return "未找到 PRISM-Loc，请先编译 prism_loc_core 和 prism_loc";
+    }
+  }
   if (params != defaultParams && params != "jdbot_diff_mppi_smac.yaml" &&
       params != "jdbot_diff_dev.yaml" && params != "jdbot_diff_rpp.yaml")
     return "不支持该导航参数文件";
@@ -272,18 +315,19 @@ std::string Navigation::select(const fs::path& dir, const std::string& key,
   return "";
 }
 
-bool Navigation::usesOfl() const { return impl->method == "ofl"; }
+bool Navigation::usesPrism() const { return impl->method == "ofl_prism"; }
+bool Navigation::selfLocalizing() const { return impl->method == "ofl" || usesPrism(); }
 bool Navigation::canLocate() const { return impl->canLocate && impl->hasOdom(); }
-std::string Navigation::oflPhase() const { return impl->tracking; }
-std::string Navigation::resetOfl() {
+std::string Navigation::trackingPhase() const { return impl->tracking; }
+std::string Navigation::resetSearch() {
   auto& n = *impl;
   if (!canLocate() || busy() || n.waitingPose || !n.globalSearch->service_is_ready())
-    return "请等待 OFL 就绪、当前目标或定位结束";
+    return "请等待定位节点就绪、当前目标或定位结束";
   n.globalSearch->prune_pending_requests();
   try {
     n.globalSearch->async_send_request(std::make_shared<std_srvs::srv::Empty::Request>());
   } catch (const std::exception&) {
-    return "无法请求 OFL 重新定位";
+    return "无法请求重新定位";
   }
   invalidatePose();
   n.lastFix = {};
@@ -361,19 +405,19 @@ std::string Navigation::tick(bool scan, bool chassis, bool grid, const json& rob
     n.stage = now;
   }
   if (now - n.lastCheck > 150ms) {
-    // OFL can accept a manual seed before Nav2 has its first map -> odom.
+    // OFL and PRISM-Loc can accept a manual seed before Nav2 has its first map -> odom.
     n.canLocate = grid && scan && n.hasOdom() && n.initial->get_subscription_count() &&
-                  (!usesOfl() || n.globalSearch->service_is_ready());
+                  (!selfLocalizing() || n.globalSearch->service_is_ready());
     n.ready = n.canLocate && n.navVelocity->get_publisher_count() && n.action->action_server_is_ready();
     n.lastCheck = now;
   }
-  if (usesOfl()) {
+  if (selfLocalizing()) {
     if (n.lost || (n.localized && (!n.freshFix() || robot.is_null() || !canLocate()))) {
       cancel();
       n.localized = n.lost = false;
       n.lastFix = {};
       if (n.hasEstimate()) n.tracking = "lost";
-      n.status = "OFL 跟踪中断，请核对重新定位结果";
+      n.status = "跟踪中断，请核对重新定位结果";
     }
     // On relocalization TF may still contain a previous, future-dated correction.
     if (!n.localized && n.freshFix() && canLocate() && n.aligned(robot)) {
@@ -383,7 +427,7 @@ std::string Navigation::tick(bool scan, bool chassis, bool grid, const json& rob
     }
     if (n.tracking == "failed") n.waitingPose = false;
   }
-  if (hasServer() && !n.ready && !(usesOfl() && canLocate() && !n.localized) &&
+  if (hasServer() && !n.ready && !(selfLocalizing() && canLocate() && !n.localized) &&
       now - n.stage > 100s)
     return "Nav2 未就绪，请检查地图和节点日志";
   if (busy()) {
@@ -395,13 +439,17 @@ std::string Navigation::tick(bool scan, bool chassis, bool grid, const json& rob
   }
   // AMCL may first integrate a buffered scan stamped before the user's reset.
   // While stationary it then needs another update to publish a fresh pose.
-  if (!usesOfl() && n.waitingPose && now >= n.nextUpdate && n.updatePose->service_is_ready()) {
+  if (!selfLocalizing() && n.waitingPose && now >= n.nextUpdate && n.updatePose->service_is_ready()) {
     n.updatePose->prune_pending_requests();
     n.updatePose->async_send_request(std::make_shared<std_srvs::srv::Empty::Request>());
     n.nextUpdate = now + 1s;
   }
   if (n.waitingPose && now - n.requested > 8s) {
     n.waitingPose = false;
+    if (n.method == "ofl_prism") {
+      n.lastFix = {};
+      n.tracking = "failed";
+    }
     n.status = "未收到定位更新，请重新设置初始位姿";
   }
   return "";
@@ -410,7 +458,7 @@ std::string Navigation::tick(bool scan, bool chassis, bool grid, const json& rob
 std::string Navigation::setPose(double x, double y, double yaw, const std::string& owner,
                                 bool automatic) {
   auto& n = *impl;
-  const bool available = usesOfl() && owner.empty() ? canLocate() : ready();
+  const bool available = selfLocalizing() && owner.empty() ? canLocate() : ready();
   if (busy() || !available)
     return "定位或导航未就绪，或已有目标";
   geometry_msgs::msg::PoseStamped msg;
@@ -435,16 +483,16 @@ std::string Navigation::setPose(double x, double y, double yaw, const std::strin
     n.waitingPose = true;
     n.nextUpdate = n.requested + 400ms;
     n.poseStamp = rclcpp::Time(msg.header.stamp).nanoseconds();
-    if (usesOfl()) {
+    if (selfLocalizing()) {
       n.lastFix = {};
       n.tracking = "manual";
-      n.status = "等待 OFL 匹配";
+      n.status = usesPrism() ? "等待 PRISM-Loc 定位" : "等待 OFL 匹配";
     } else {
       n.status = "等待 AMCL 定位更新";
     }
     n.initial->publish(init);
   } else {
-    if (!n.localized || (usesOfl() && !n.freshFix())) return "请先设置初始位姿";
+    if (!n.localized || (selfLocalizing() && !n.freshFix())) return "请先设置初始位姿";
     if (Clock::now() - n.lastMotion < 500ms) return "请等待上一目标的速度输出结束";
     for (auto& pub : n.node->get_publishers_info_by_topic("/cmd_vel")) {
       if (pub.node_name() != "jdbot_web") return "其他节点正在发布底盘速度，无法接管导航";
@@ -465,7 +513,7 @@ std::string Navigation::setPose(double x, double y, double yaw, const std::strin
 
 json Navigation::state() const {
   auto& n = *impl;
-  return {{"use_composition", n.composition}, {"method", n.method}, {"canLocate", usesOfl() ? canLocate() : ready()},
+  return {{"use_composition", n.composition}, {"method", n.method}, {"canLocate", selfLocalizing() ? canLocate() : ready()},
           {"map", n.key},       {"odom", enabled() && n.hasOdom()},
           {"ready", n.ready},   {"localized", n.localized},
           {"status", n.status}, {"busy", busy()},
