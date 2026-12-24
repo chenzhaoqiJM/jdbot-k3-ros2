@@ -31,7 +31,12 @@ canvas:active{cursor:grabbing}
 h3{font-size:20px;color:#dceaf4;margin:18px 0 7px}
 .zoom{position:absolute;right:18px;bottom:18px;display:grid;gap:5px}
 .zoom button{font-size:20px;width:38px;height:38px;padding:0}
-#scale{position:absolute;left:20px;bottom:20px;border:solid #b6cada;border-width:0 2px 2px;text-align:center;font:12px monospace;color:#e0edf8;text-shadow:1px 1px 2px black;background:#0c141f99}
+.rotation{position:absolute;right:66px;bottom:18px;display:flex;gap:4px}
+.rotation button{width:38px;height:38px;padding:0;display:grid;place-items:center}
+.rotation svg{width:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round}
+.rotation button:nth-child(2){width:54px;font:600 13px ui-monospace,monospace;color:var(--teal)}
+#scale{position:absolute;left:20px;bottom:20px;border:solid #b6cada;border-width:0 2px 2px;text-align:center;font:12px monospace;color:#e0edf8;text-shadow:1px 1px 2px black;background:#0c141f99;pointer-events:none}
+@media(max-width:380px){#scale{left:12px;bottom:68px}}
 .telemetry{min-height:54px;gap:24px}
 .telemetry b,.speeds b{font:500 15px ui-monospace,monospace;color:#eff7ff;padding-left:5px}
 aside{display:flex;flex-direction:column;gap:18px}
@@ -141,7 +146,9 @@ dialog::backdrop{background:#030912bb}
 .mapHeading .pill{flex:none}
 .preview{position:relative;height:clamp(230px,46dvh,520px);background-color:#0c1621;background-image:linear-gradient(#192836 1px,transparent 1px),linear-gradient(90deg,#192836 1px,transparent 1px);background-size:28px 28px;border:1px solid var(--border);border-radius:12px;overflow:hidden}
 #previewScroll{position:absolute;inset:0;display:flex;overflow:auto;padding:12px}
-#previewCanvas{position:static;flex:none;image-rendering:pixelated;cursor:auto;margin:auto;touch-action:auto}
+#previewBounds{position:relative;flex:none;overflow:hidden;margin:auto}
+#previewCanvas{top:50%;left:50%;image-rendering:pixelated;cursor:auto;touch-action:auto}
+#previewRotation{right:62px;bottom:14px}
 #previewZoom{right:14px;bottom:14px}
 #zoomFit{font-size:12px}
 .metadata{display:grid;grid-template-columns:repeat(4,auto);gap:10px;margin:18px 0;font-variant-numeric:tabular-nums}

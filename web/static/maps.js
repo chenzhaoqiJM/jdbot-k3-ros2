@@ -2,6 +2,7 @@
 
 const mapLibrary = (() => {
   const dialog = $('library'), edit = $('editMap'), canvas = $('previewCanvas');
+  const view = rotationTools('previewRotation', () => resize(1));
   let maps = [], selected, trash = false, zoom = 1, editing = '', saving = false;
   let listRequest, previewRequest;
   const stem = m => m.name.slice(0,-5);
@@ -73,9 +74,14 @@ const mapLibrary = (() => {
     if (canvas.hidden || !dialog.open) return;
     zoom = factor ? Math.max(1,Math.min(8,zoom*factor)) : 1;
     const box = $('previewScroll');
-    const scale = Math.min((box.clientWidth-24)/canvas.width,(box.clientHeight-24)/canvas.height);
-    canvas.style.width = canvas.width * scale * zoom + 'px';
-    canvas.style.height = canvas.height * scale * zoom + 'px';
+    // 滚动范围按旋转后的外接矩形计算，放大后四角仍可查看。
+    const [w,h] = rotatedSize(canvas.width,canvas.height,view.degrees*Math.PI/180);
+    const scale = zoom*Math.min((box.clientWidth-24)/w,(box.clientHeight-24)/h);
+    $('previewBounds').style.width = w*scale+'px';
+    $('previewBounds').style.height = h*scale+'px';
+    canvas.style.width = canvas.width*scale+'px';
+    canvas.style.height = canvas.height*scale+'px';
+    canvas.style.transform = 'translate(-50%,-50%) rotate('+view.degrees+'deg)';
     box.scrollLeft = (box.scrollWidth - box.clientWidth)/2;
     box.scrollTop = (box.scrollHeight - box.clientHeight)/2;
     $('zoomIn').disabled = zoom >= 8;
@@ -104,7 +110,8 @@ const mapLibrary = (() => {
     $('restoreMap').hidden = !trash || !map.editable;
     $('useMap').hidden = trash;
     $('previewStatus').hidden = false;
-    canvas.hidden = $('previewZoom').hidden = true;
+    canvas.hidden = $('previewZoom').hidden = $('previewRotation').hidden = true;
+    view.set(0);
     say('previewStatus','读取地图中…');
     update();
     const request = previewRequest = new AbortController();
@@ -115,7 +122,7 @@ const mapLibrary = (() => {
       drawPGM(bytes);
       say('physicalSize',[canvas.width,canvas.height].map(n => +(n*map.resolution).toFixed(2)).join(' × ')+' m');
       $('previewStatus').hidden = true;
-      canvas.hidden = $('previewZoom').hidden = false;
+      canvas.hidden = $('previewZoom').hidden = $('previewRotation').hidden = false;
       resize();
     } catch (e) {
       if (!request.signal.aborted) say('previewStatus',e.message);

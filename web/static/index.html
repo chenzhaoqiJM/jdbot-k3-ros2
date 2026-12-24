@@ -12,6 +12,11 @@
 <script defer src="/network.js"></script>
 </head>
 <body>
+<template id="rotationTools">
+  <button title="逆时针旋转 15°" aria-label="地图逆时针旋转 15°"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg></button>
+  <button title="点击恢复原始角度" aria-label="地图回正">0°</button>
+  <button title="顺时针旋转 15°" aria-label="地图顺时针旋转 15°"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 10a9 9 0 1 0-2 8M21 4v6h-6"/></svg></button>
+</template>
 <header>
   <svg class="brand" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="currentColor"/><g fill="none" stroke="#0d1c26" stroke-width="2.5" stroke-linecap="round"><path d="M10 27V16l10-6 10 6v11l-10 5z M10 16l10 6 10-6M20 22v10"/><path d="M16 6h8"/></g></svg>
   <b>JDBot K3</b><span class="subtitle">建图与导航</span>
@@ -41,6 +46,7 @@
         <h3 id="hint">等待开始建图</h3><span id="detail">点击「开始建图」启动雷达</span>
       </div>
       <div class="zoom"><button id="plus" aria-label="放大">+</button><button id="minus" aria-label="缩小">−</button><button id="fit" title="适应地图" aria-label="适应地图"><svg width="19" height="19" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 8V2h6M12 2h6v6M18 12v6h-6M8 18H2v-6"/></svg></button></div>
+      <div class="rotation" id="viewRotation" role="group" aria-label="旋转地图" hidden></div>
       <div id="scale"></div>
       <div id="pickGuide" hidden></div>
     </div>
@@ -152,7 +158,8 @@
       <div id="selectedMap" hidden>
         <div class="mapHeading"><h2 id="mapTitle"></h2><span class="pill" id="mapSource"></span></div>
         <div class="preview">
-          <div id="previewScroll"><canvas id="previewCanvas" aria-label="已保存的栅格地图"></canvas></div>
+          <div id="previewScroll"><div id="previewBounds"><canvas id="previewCanvas" aria-label="已保存的栅格地图"></canvas></div></div>
+          <div class="rotation" id="previewRotation" role="group" aria-label="旋转预览" hidden></div>
           <div class="empty" id="previewStatus" role="status"></div>
           <div class="zoom" id="previewZoom">
             <button id="zoomIn" aria-label="放大预览">+</button>

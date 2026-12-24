@@ -196,9 +196,46 @@ function update() {
   say('resolution',s.grid ? +s.grid.res.toFixed(4)+' m/格' : '— m/格');
 }
 
-// All map overlays use metres in the map frame. Flip Y only at the canvas boundary.
+// 旋转只影响当前视图。建图、导航和地图预览都不修改地图原点或 TF。
+function rotationTools(id, redraw) {
+  const group = $(id);
+  group.append($('rotationTools').content.cloneNode(true));
+  const [left, reset, right] = group.children;
+  const view = {
+    degrees: 0,
+    set(degrees) {
+      this.degrees = ((Math.round(degrees) % 360 + 540) % 360) - 180;
+      reset.textContent = this.degrees+'°';
+    },
+    rotate(delta) {
+      this.set(this.degrees+delta);
+      redraw();
+    }
+  };
+  left.onclick = () => view.rotate(-15);
+  right.onclick = () => view.rotate(15);
+  reset.onclick = () => view.rotate(-view.degrees);
+  return view;
+}
+
+function rotatedSize(w,h,radians) {
+  const a = Math.abs(Math.cos(radians)), b = Math.abs(Math.sin(radians));
+  return [a*w+b*h, b*w+a*h];
+}
+
 const canvas = document.querySelector('canvas'), c = canvas.getContext('2d');
+const view = rotationTools('viewRotation', draw);
 let width, height, ppm, cx, cy, autoFit = true, drag, raster, loading = false, trail = [];
+
+// 绘制和选点共用同一变换。屏幕 Y 轴朝下，地图 Y 轴朝上。
+function mapTransform() {
+  return new DOMMatrix().translate(width/2,height/2).rotate(view.degrees)
+    .scale(ppm,-ppm).translate(-cx,-cy);
+}
+function mapPoint(x,y) {
+  return mapTransform().inverse().transformPoint({x,y});
+}
+
 function draw() {
   const dpr = window.devicePixelRatio || 1;
   width = canvas.clientWidth;
@@ -218,24 +255,30 @@ function draw() {
       const a = Math.cos(g.yaw), b = Math.sin(g.yaw), w = g.width*g.res, h = g.height*g.res;
       cx = g.x + (a*w-b*h)/2;
       cy = g.y + (b*w+a*h)/2;
-      ppm = .88*Math.min(width/(Math.abs(a*w)+Math.abs(b*h)),height/(Math.abs(a*h)+Math.abs(b*w)));
+      const [bw,bh] = rotatedSize(w,h,g.yaw-view.degrees*Math.PI/180);
+      ppm = .88*Math.min(width/bw,height/bh);
     }
   }
-  const ox = width/2-cx*ppm, oy = height/2+cy*ppm;
   const metres = 2**Math.round(Math.log2(64/ppm)), step = metres*ppm;
   $('scale').style.width = step+'px';
   say('scale',metres < 1 ? (metres*100)+' cm' : metres+' m');
+  const matrix = mapTransform();
+  c.transform(matrix.a,matrix.b,matrix.c,matrix.d,matrix.e,matrix.f);
+  const radius = Math.hypot(width,height)/(2*ppm);
   c.strokeStyle = '#1d2c3c';
+  c.lineWidth = 1/ppm;
   c.beginPath();
-  for(let x=ox%step;x<width;x+=step){ c.moveTo(x,0); c.lineTo(x,height); }
-  for(let y=oy%step;y<height;y+=step){ c.moveTo(0,y); c.lineTo(width,y); }
+  for(let i=-Math.ceil(radius/metres);i<=Math.ceil(radius/metres);i++){
+    const x = cx-cx%metres+i*metres, y = cy-cy%metres+i*metres;
+    c.moveTo(x,cy-radius); c.lineTo(x,cy+radius);
+    c.moveTo(cx-radius,y); c.lineTo(cx+radius,y);
+  }
   c.stroke();
   // Do not present the last session's grid as the newly selected map.
   const selecting = navTab && !state.nav?.map;
   $('empty').hidden = !!raster && !selecting;
+  $('viewRotation').hidden = !$('empty').hidden;
   if (selecting) return;
-  c.translate(ox,oy);
-  c.scale(ppm,-ppm);
   if (raster) {
     const {g,img} = raster;
     c.save();
@@ -294,43 +337,99 @@ function mapUpdate() {
   }
   draw();
 }
-function zoom(factor,x=width/2,y=height/2) {
+// 拖动或缩放时，让手指或鼠标下方的地图坐标保持不变。
+function anchorView(point,x,y) {
   autoFit = false;
-  const next = Math.max(2,Math.min(1024,ppm*factor));
-  cx += (x-width/2)*(1/ppm-1/next);
-  cy -= (y-height/2)*(1/ppm-1/next);
-  ppm = next;
+  const current = mapPoint(x,y);
+  cx += point.x-current.x;
+  cy += point.y-current.y;
   draw();
+}
+const clampScale = scale => Math.max(2,Math.min(1024,scale));
+function zoom(factor,x=width/2,y=height/2) {
+  const anchor = mapPoint(x,y);
+  ppm = clampScale(ppm*factor);
+  anchorView(anchor,x,y);
 }
 $('plus').onclick = () => zoom(1.4);
 $('minus').onclick = () => zoom(1/1.4);
 $('fit').onclick = () => { autoFit=true; draw(); };
-canvas.onwheel = e => { e.preventDefault(); zoom(e.deltaY>0 ? .85 : 1/.85,e.offsetX,e.offsetY); };
+canvas.onwheel = e => {
+  e.preventDefault();
+  if (drag) return;
+  if (e.shiftKey && raster) view.rotate(Math.sign(e.deltaY || e.deltaX));
+  else zoom(e.deltaY>0 ? .85 : 1/.85,e.offsetX,e.offsetY);
+};
+canvas.oncontextmenu = e => e.preventDefault();
+function gesture(a,b) {
+  const dx = b.x-a.x, dy = b.y-a.y;
+  return {x:(a.x+b.x)/2, y:(a.y+b.y)/2, span:Math.max(1,Math.hypot(dx,dy)),
+          degrees:Math.atan2(dy,dx)*180/Math.PI};
+}
 canvas.onpointerdown = e => {
+  // 仅在浏览时启用双指手势，选点和设置朝向始终由同一根手指完成。
+  if (drag?.touch && !drag.second && e.pointerType === 'touch' && raster) {
+    canvas.setPointerCapture(e.pointerId);
+    drag.second = {id:e.pointerId,x:e.offsetX,y:e.offsetY};
+    const start = gesture(drag,drag.second);
+    drag.anchor = mapPoint(start.x,start.y);
+    drag.scale = ppm/start.span;
+    drag.rotation = view.degrees-start.degrees;
+    return;
+  }
+  if (drag || (e.button !== 0 && e.button !== 2)) return;
   canvas.setPointerCapture(e.pointerId);
-  if (picking) {
-    const x = cx+(e.offsetX-width/2)/ppm, y = cy-(e.offsetY-height/2)/ppm;
+  drag = {id:e.pointerId, x:e.offsetX, y:e.offsetY};
+  if (e.button === 2) {
+    drag.rotation = view.degrees;
+  } else if (picking && state.grid) {
+    const {x,y} = mapPoint(e.offsetX,e.offsetY);
     marker = {x,y,yaw:0,rev:state.grid.rev};
-    drag = {pick:true,x:e.clientX,y:e.clientY};
+    drag.pick = {x:e.clientX,y:e.clientY};
     update();
     draw();
-  } else drag = {x:e.clientX,y:e.clientY,cx,cy};
+  } else {
+    drag.anchor = mapPoint(e.offsetX,e.offsetY);
+    drag.touch = e.pointerType === 'touch';
+  }
 };
 canvas.onpointermove = e => {
-  if (!drag) return;
+  if (drag?.id !== e.pointerId && drag?.second?.id !== e.pointerId) return;
+  if (drag.second) {
+    const finger = e.pointerId === drag.id ? drag : drag.second;
+    finger.x = e.offsetX;
+    finger.y = e.offsetY;
+    const now = gesture(drag,drag.second);
+    view.set(drag.rotation+now.degrees);
+    ppm = clampScale(drag.scale*now.span);
+    anchorView(drag.anchor,now.x,now.y);
+    return;
+  }
+  if (drag.rotation !== undefined) {
+    if (raster) {
+      view.set(drag.rotation+(e.offsetX-drag.x)/2);
+      draw();
+    }
+    return;
+  }
   if (drag.pick) {
-    if (marker && Math.hypot(e.clientY-drag.y,e.clientX-drag.x)>4)
-      marker.yaw = Math.atan2(drag.y-e.clientY,e.clientX-drag.x);
+    const dx = e.clientX-drag.pick.x, dy = e.clientY-drag.pick.y;
+    if (marker && Math.hypot(dx,dy)>4) {
+      // 选点后确认按钮可能改变画布尺寸。方向只取拖动向量，不叠加平移量。
+      const v = mapTransform().inverse().transformPoint({x:dx,y:dy,w:0});
+      marker.yaw = Math.atan2(v.y,v.x);
+    }
     draw();
     update();
     return;
   }
-  autoFit = false;
-  cx = drag.cx-(e.clientX-drag.x)/ppm;
-  cy = drag.cy+(e.clientY-drag.y)/ppm;
-  draw();
+  drag.x = e.offsetX;
+  drag.y = e.offsetY;
+  anchorView(drag.anchor,drag.x,drag.y);
 };
-canvas.onlostpointercapture = () => {drag=null;};
+canvas.onlostpointercapture = e => {
+  if (drag?.id === e.pointerId || drag?.second?.id === e.pointerId) drag=null;
+};
 new ResizeObserver(draw).observe(canvas);
 
 let goalSubmitted = 0, navTab = false, picking = '', marker = null, loadingMaps = false, goalOwner = false;
@@ -537,6 +636,7 @@ async function poll() {
     if (!state.limits) setupSpeeds(next.limits);
     if (next.nav.map !== state.nav?.map || (next.mapping && !state.mapping)) {
       clearPick();
+      view.set(0);
       raster = null;
       trail = [];
       autoFit = true;
