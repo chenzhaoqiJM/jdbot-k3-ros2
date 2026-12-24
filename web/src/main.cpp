@@ -2,6 +2,7 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
+#include <algorithm>
 #include <ament_index_cpp/get_package_share_directory.hpp>
 #include <cmath>
 #include <condition_variable>
@@ -180,7 +181,7 @@ class Robot {
   fs::path maps;
   std::string issue, saved, saving, png;
   std::map<std::string, Reply, std::less<>> assets;
-  Clock::time_point started{}, lastScan{}, lastMap{}, lastOdom{}, saveStart{};
+  Clock::time_point started{}, lastScan{}, lastValidScan{}, lastMap{}, lastOdom{}, saveStart{};
   json grid = nullptr;
   Scan::ConstSharedPtr scan;
   double v = 0, w = 0;
@@ -208,7 +209,13 @@ class Robot {
   Reply drive(const json& message) {
     int x = message.at("x").get<int>(), z = message.at("z").get<int>();
     if (x == 0 && z == 0) {
-      nav.cancel();
+      // 松键、失焦和遥控掉线只释放手动控制。显式停车始终可以取消导航。
+      if (message.value("manual", false)) {
+        if (nav.busy() || (!driver.empty() && driver != message.value("id", "")))
+          return {200, "{}"};
+      } else {
+        nav.cancel("用户主动停车");
+      }
       brake();
       return {200, "{}"};
     }
@@ -244,7 +251,7 @@ class Robot {
     brake();
     renderer.reset();
     localization.reset();
-    nav.shutdown();
+    nav.shutdown(reason.empty() ? "用户停止导航服务" : reason);
     navGrid.reset();
     mapping = false;
     issue = reason;
@@ -274,7 +281,7 @@ class Robot {
     grid = nullptr;
     png.clear();
     scan.reset();
-    lastScan = lastMap = {};
+    lastScan = lastValidScan = lastMap = {};
     started = Clock::now();
     mapping = key.empty();
     if (!mapping) localization.start(nav.mapFile());
@@ -330,7 +337,9 @@ class Robot {
     }
     bool lidarDone = lidar.poll(), slamDone = slam.poll();
     const auto robot = nav.busy() || nav.selfLocalizing() ? pose("base_footprint") : json(nullptr);
-    auto reason = nav.tick(scanning(), online(), !!navGrid, robot);
+    // OFL 的定位超时早于雷达超时。仅在已有停车条件时用最近扫描区分原因。
+    auto reason = nav.tick(scanning(), online(), !!navGrid, robot,
+                           lidarDone || now - lastValidScan >= 700ms);
     if (nav.enabled()) {
       if (lidarDone || now - std::max(started, lastScan) > 30s)
         stopSession("导航雷达已退出或数据超时");
@@ -496,13 +505,12 @@ class Robot {
       if (path == "/nav/initial" || path == "/nav/goal")
         return locate(message, path == "/nav/goal");
       if (path == "/nav/pulse") {
-        const auto stamp = message.at("stamp").get<int64_t>();
-        if (stamp > 0 && stamp <= millis() && millis() - stamp < 1000)
-          nav.heartbeat(message.at("id").get<std::string>());
-        return {200, "{}"};
+        const bool accepted = nav.heartbeat(message.at("id").get<std::string>(),
+                                            message.at("stamp").get<int64_t>());
+        return {200, json{{"accepted", accepted}}.dump()};
       }
       if (path == "/nav/cancel") {
-        nav.cancel();
+        nav.cancel("用户取消目标");
         brake();
         return {200, "{}"};
       }
@@ -552,6 +560,11 @@ class Robot {
         "/scan", rclcpp::SensorDataQoS(), [this](Scan::ConstSharedPtr msg) {
           if ((!mapping && !nav.enabled()) || msg->ranges.empty()) return;
           lastScan = Clock::now();
+          if (std::any_of(msg->ranges.begin(), msg->ranges.end(), [&](float range) {
+                return std::isfinite(range) && range > 0 && range >= msg->range_min &&
+                       range < msg->range_max;
+              }))
+            lastValidScan = lastScan;
           scan = msg;
         });
     mapSub = node->create_subscription<Grid>(

@@ -4,7 +4,8 @@ const say = (id, text) => { if ($(id).textContent !== text) $(id).textContent = 
 const buttons = [...document.querySelectorAll('[data-key]')];
 const held = new Set();
 const driveStateTimeoutMs = 500; // Leave time for transit before the server's 600 ms limit.
-const id = [...crypto.getRandomValues(new Uint32Array(4))].join('-');
+const randomId = () => [...crypto.getRandomValues(new Uint32Array(4))].join('-');
+const id = randomId(); // 手动遥控序号和身份只在本次页面内有效。
 let state = {}, connected = false, busy = false, seq = 0, received = 0;
 let errorText = '', errorUntil = 0, stopping = 0, ignoreThrough = 0;
 const mapName = () => 'map_' + new Date().toLocaleString('sv-SE').replace(/[-:]/g,'').replace(' ','_');
@@ -50,7 +51,8 @@ function halt(force = false) {
   showKeys();
   ++seq;
   ++stopping;
-  post('/drive', {x:0,z:0}, true).catch(() => warn('停车请求未确认，请检查连接')).finally(() => {
+  if (force) rememberGoal('');
+  post('/drive', {x:0,z:0,manual:!force,id}, true).catch(() => warn('停车请求未确认，请检查连接')).finally(() => {
     ignoreThrough = state.stamp || 0;
     --stopping;
   });
@@ -180,7 +182,8 @@ function update() {
   $('note').hidden = !s.mapping;
   $('saved').hidden = !s.saved;
   say('saved',s.saved ? '上次保存 · ' + s.saved : '');
-  const message = performance.now()<errorUntil ? errorText : s.issue;
+  const message = performance.now()<errorUntil ? errorText : !connected && (goalId || nav.busy) ?
+    "正在重连，小车可能仍在行驶，请确认现场情况。" : s.issue;
   $('issue').hidden = !message;
   say('issue',message || '');
   for (const b of buttons) b.disabled = !online || !!locked;
@@ -432,7 +435,22 @@ canvas.onlostpointercapture = e => {
 };
 new ResizeObserver(draw).observe(canvas);
 
-let goalSubmitted = 0, navTab = false, picking = '', marker = null, loadingMaps = false, goalOwner = false;
+let navTab = false, picking = '', marker = null, loadingMaps = false;
+// 每个目标单独生成标识，刷新原标签页可恢复心跳。旁观页不能从 /state 获取标识。
+const goalKey = 'jdbot.activeGoal';
+let goalId = '', submitted = 0;
+try {
+  const saved = JSON.parse(sessionStorage.getItem(goalKey));
+  if (saved) ({goalId, submitted} = saved);
+} catch {}
+function rememberGoal(value) {
+  goalId = value;
+  submitted = state.stamp;
+  try {
+    if (value) sessionStorage.setItem(goalKey, JSON.stringify({goalId, submitted}));
+    else sessionStorage.removeItem(goalKey);
+  } catch {} // 浏览器禁用存储时仍支持当前页面断线重连。
+}
 function clearPick() {
   picking = '';
   marker = null;
@@ -466,8 +484,10 @@ for (const select of [$('maps'), $('navParams'), $('navLocalization')]) {
 $('navComposition').onfocus = () => halt();
 $('navToggle').onclick = () => {
   clearPick();
-  if (state.nav.map) action('/nav/stop');
-  else action('/nav/start',{map:$('maps').value, params:$('navParams').value,
+  if (state.nav.map) {
+    rememberGoal('');
+    action('/nav/stop');
+  } else action('/nav/start',{map:$('maps').value, params:$('navParams').value,
                            localization:$('navLocalization').value, use_composition:$('navComposition').checked});
 };
 $('relocalize').onclick = () => {
@@ -493,36 +513,30 @@ $('confirm').onclick = async () => {
   errorUntil = 0;
   update();
   try {
-    if (isGoal) { goalOwner = true; goalSubmitted = state.stamp + 400; }
-    await post('/nav/'+picking, {...marker,id,stamp:state.stamp});
+    if (isGoal) rememberGoal(randomId());
+    await post('/nav/'+picking, {...marker,id:isGoal ? goalId : id,stamp:state.stamp});
     trail = [];
     clearPick();
   } catch(e) {
-    if (isGoal) {
-      goalOwner = false;
-      if (e.name !== 'Error') halt(true);
-    }
-    warn(e.message);
+    // 请求可能已到达车端。响应丢失时等待 /state，不能盲目停车或重发目标。
+    if (isGoal && e.name === 'Error') rememberGoal('');
+    if (isGoal && e.name !== 'Error') clearPick();
+    warn(isGoal && e.name !== 'Error' ? '目标未确认，请核对车端状态' : e.message);
   } finally {busy=false;update();draw();}
 };
 $('cancelGoal').onclick = () => halt(true);
-// Only the tab which issued a goal renews it. Other tabs may always stop it.
-setInterval(() => {
-  if (goalOwner && connected && state.nav?.busy && !document.hidden)
-    post('/nav/pulse',{id,stamp:state.stamp}).catch(()=>{});
-}, 500);
-function leaveNavigation() {
-  if (goalOwner) { goalOwner = false; halt(true); }
+function renewGoal() {
+  if (goalId && connected && state.nav?.busy && !document.hidden)
+    post('/nav/pulse',{id:goalId,stamp:state.stamp}).catch(()=>{});
 }
-window.addEventListener('pagehide',leaveNavigation);
-document.addEventListener('visibilitychange',()=>{ if (document.hidden) leaveNavigation(); });
+setInterval(renewGoal, 500);
+document.addEventListener('visibilitychange', renewGoal);
 
 function updateNavigation(n,online) {
   const active = !!n.map, pending = busy || state.stopping || !connected;
   if (active && !navTab) {navTab = true; refreshMaps();}
   if (state.mapping) navTab = false;
   if (n.busy) clearPick();
-  if (!active) goalOwner = false;
   $('navTab').disabled = !!state.mapping || !!pending;
   $('mappingTab').disabled = active || !!pending;
   $('navTab').setAttribute('aria-pressed',navTab);
@@ -593,9 +607,24 @@ function updateNavigation(n,online) {
     !n.ready ? stage : !n.localized ? '请标出小车在地图上的实际位置和朝向。' :
     '核对激光点与地图是否对齐，再选取目标点。');
   $('guide').hidden = (!picking && !n.busy) || (picking === 'initial' && !marker);
-  $('navInfo').hidden = !!picking || !active || !n.ready || locating || loc.phase === 'failed' ||
-    (!n.busy && (!n.localized || !n.status || n.status.startsWith('自动定位成功') || n.status.startsWith('已收到定位更新')));
-  say('navInfo', (n.status || stage)+(n.distance != null ? ' · 剩余 '+n.distance.toFixed(2)+' m' : ''));
+  const showStatus = n.ready && !locating && loc.phase !== 'failed' && n.localized && n.status &&
+    !n.status.startsWith('自动定位成功') && !n.status.startsWith('已收到定位更新');
+  const sending = picking === 'goal';
+  $('navInfo').hidden = !active || (!sending && (picking || !(n.busy || n.stop_reason || showStatus)));
+  let info = n.status || stage;
+  if (sending) {
+    info = '断线后小车可能继续行驶最多 ' + n.heartbeat_timeout_s + ' 秒。需要停车请主动取消。';
+  } else if (n.stop_reason) {
+    info = (n.busy ? '正在停止' : '上次任务结束') + ' · ' + n.stop_reason;
+  } else if (n.busy && !connected) {
+    info = '正在重连，小车可能仍在行驶';
+  } else if (n.busy && n.heartbeat_age_ms > 2000) {
+    const left = Math.max(0, Math.ceil(n.heartbeat_timeout_s - n.heartbeat_age_ms / 1000));
+    info += ' · 等待发起页面恢复，约 ' + left + ' 秒后停车';
+  } else if (n.distance != null) {
+    info += ' · 剩余 ' + n.distance.toFixed(2)+' m';
+  }
+  say('navInfo', info);
   return navTab ? stage : '';
 }
 function drawNavigation() {
@@ -627,7 +656,8 @@ function drawNavigation() {
 
 async function poll() {
   try {
-    const response = await fetch('/state',{signal:AbortSignal.timeout(750)});
+    const timeout = (state.nav?.busy || goalId) && !held.size ? 4000 : 750;
+    const response = await fetch('/state',{signal:AbortSignal.timeout(timeout)});
     if (!response.ok) throw new Error();
     const next = await response.json();
     // Navigation history belongs to a single goal, even when another tab sends it.
@@ -645,13 +675,17 @@ async function poll() {
       trail = [];
       autoFit = true;
     }
-    if (goalOwner && !next.nav.busy && !busy && next.stamp > goalSubmitted) goalOwner = false;
+    const resume = !connected || !state.nav?.busy;
+    // 发送目标前的轮询响应可能晚到，等目标请求的 1 秒有效期过去再清理标识。
+    if (goalId && !next.nav.busy && !busy && (!next.nav.map || next.stamp > submitted + 1000))
+      rememberGoal('');
     if (next.nav.map && (!next.nav.localized || next.nav.localization?.active)) { next.pose = null; next.points = []; }
     if (next.nav.busy && held.size) halt();
     if (next.nav.busy || (next.grid?.rev !== state.grid?.rev && picking)) clearPick();
     state = next;
     received = performance.now();
     connected = true;
+    if (resume) renewGoal();
     if (!state.online || state.switching || state.nav?.localization?.active || state.nav?.localization?.waiting) halt();
   } catch {
     connected = false;

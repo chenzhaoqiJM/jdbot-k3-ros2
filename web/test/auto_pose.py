@@ -1,4 +1,5 @@
 """Run the real Web binary and OFL against synthetic scans, never a chassis."""
+import argparse
 import json
 import math
 import os
@@ -17,7 +18,7 @@ from geometry_msgs.msg import PoseWithCovarianceStamped, TransformStamped, Twist
 from tf2_ros import TransformBroadcaster
 from nav2_msgs.action import NavigateToPose
 from nav_msgs.msg import OccupancyGrid, Odometry
-from rclpy.action import ActionServer
+from rclpy.action import ActionServer, CancelResponse
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import LaserScan
 
@@ -55,7 +56,7 @@ def raycast(occupied, x_m=.4, y_m=-.1, yaw_deg=179.8):
     return scan
 
 
-def run(tmp):
+def run(tmp, connection=False):
     os.environ.update(ROS_DOMAIN_ID='143', ROS_LOCALHOST_ONLY='1')
     rclpy.init()
     node = rclpy.create_node('ofl_web_test')
@@ -66,11 +67,26 @@ def run(tmp):
     wheels = node.create_publisher(Odometry, '/odom_base', 1)
     laser_odom = node.create_publisher(Odometry, '/odom', 1)
     amcl = node.create_publisher(PoseWithCovarianceStamped, '/amcl_pose', 1)
-    node.create_publisher(Twist, '/jdbot_web/nav_cmd_vel', 1)
+    velocity = node.create_publisher(Twist, '/jdbot_web/nav_cmd_vel', 1)
     seeds, commands = [], []
     node.create_subscription(PoseWithCovarianceStamped, '/initialpose', seeds.append, 10)
     node.create_subscription(Twist, '/ofl_test_velocity', commands.append, 10)
-    server = ActionServer(node, NavigateToPose, '/navigate_to_pose', lambda _: None)
+    # Hold synthetic goals until the Web service cancels them or the test injects a failure.
+    goals = []
+    abort = False
+    send_scan = True
+    send_tf = True
+
+    def complete(handle):
+        if handle.is_cancel_requested:
+            handle.canceled()
+        else:
+            handle.abort()
+        return NavigateToPose.Result()
+
+    server = ActionServer(node, NavigateToPose, '/navigate_to_pose', complete,
+                          handle_accepted_callback=goals.append,
+                          cancel_callback=lambda _: CancelResponse.ACCEPT)
     odom = Odometry(child_frame_id='base_footprint')
     odom.header.frame_id = 'odom'
     wheel = Odometry()
@@ -83,8 +99,16 @@ def run(tmp):
     def sensors():
         scan.header.stamp = node.get_clock().now().to_msg()
         transform.header.stamp = scan.header.stamp
-        broadcaster.sendTransform(transform)
-        lidar.publish(scan)
+        if send_tf:
+            broadcaster.sendTransform(transform)
+        if send_scan:
+            lidar.publish(scan)
+        if goals and (goals[0].is_cancel_requested or abort):
+            goals.pop().execute()
+        elif goals:
+            cmd = Twist()
+            cmd.linear.x = .12
+            velocity.publish(cmd)
         laser_odom.publish(odom)
         wheels.publish(wheel)
 
@@ -162,6 +186,67 @@ def run(tmp):
         transform.transform.translation.y = p.position.y
         transform.transform.rotation = p.orientation
         wait(lambda: request()['nav']['localization']['phase'] == 'success')
+        if connection:
+            def goal(token):
+                # Let the previous smoother output expire.
+                start = time.monotonic()
+                wait(lambda: time.monotonic()-start > .65)
+                state = request()
+                assert state['nav']['localized'] and not state['nav']['busy']
+                commands.clear()
+                request('/nav/goal', dict(rev=state['grid']['rev'], x=-1., y=-.1, yaw=3.14,
+                                          id=token, stamp=state['stamp']))
+                wait(lambda: commands and commands[-1].linear.x > 0, 3)
+                assert request()['nav']['status'] == '导航中'
+
+            def stopped(reason, timeout=3):
+                wait(lambda: not request()['nav']['busy'] and not goals and commands
+                     and commands[-1].linear.x == 0, timeout)
+                nav = request()['nav']
+                assert reason in nav['stop_reason'], nav
+
+            def renew(token, stamp=None):
+                return request('/nav/pulse', dict(id=token, stamp=stamp or request()['stamp']))['accepted']
+
+            goal('owner')
+            stamp = request()['stamp']
+            request('/drive', dict(x=0, z=0, manual=True, id='old-remote'))
+            wait(lambda: request()['nav']['heartbeat_age_ms'] > 3200, 5)
+            assert not renew('observer')
+            assert not renew('owner', stamp-5000)
+            assert not renew('owner', stamp+20000)
+            assert renew('owner', stamp)
+            assert request()['nav']['heartbeat_age_ms'] > 3000
+            commands.clear()
+            wait(lambda: commands and commands[-1].linear.x > 0, 1)
+            assert renew('owner')
+            assert request()['nav']['heartbeat_age_ms'] < 500 and len(goals) == 1
+            request('/drive', dict(x=0, z=0, id='observer'))
+            stopped('用户主动停车')
+            print('Reconnect, velocity forwarding and cross-page stop PASS')
+
+            goal('new')
+            assert not renew('owner')
+            start = time.monotonic()
+            timeout = request()['nav']['heartbeat_timeout_s']
+            stopped('网页心跳超时', timeout+3)
+            assert timeout-1 < time.monotonic()-start < timeout+2
+            assert not renew('new')
+            print('Timeout and late heartbeat rejection PASS')
+
+            goal('abort')
+            abort = True
+            stopped('Nav2 执行失败')
+            abort = False
+            goal('lidar')
+            send_scan = False
+            stopped('雷达异常')
+            send_scan = True
+            goal('tf')
+            send_tf = False
+            stopped('定位丢失')
+            print('Nav2, lidar and TF stop reasons PASS')
+            return
         again()
         assert not request()['nav']['localized']
         wait(lambda: len(seeds) == 2)
@@ -209,6 +294,9 @@ def run(tmp):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--connection', action='store_true')
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        run(Path(folder))
-    print('Automatic localization PASS')
+        run(Path(folder), args.connection)
+    print('Navigation connection PASS' if args.connection else 'Automatic localization PASS')

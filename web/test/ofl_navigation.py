@@ -141,9 +141,10 @@ def run(tmp, composed, hybrid_only=False):
             assert call(GetState, '/ofl/get_state').current_state.id == expected
 
         assert call(GetState, '/ofl/get_state').current_state.id == State.PRIMARY_STATE_ACTIVE
-        request = GetParameters.Request(names=['enable_odom_fallback', 'correction_gain'])
+        request = GetParameters.Request(names=['enable_odom_fallback', 'correction_gain', 'min_valid_points'])
         values = call(GetParameters, '/ofl/get_parameters', request).values
         assert values[0].bool_value and 0. < values[1].double_value <= 1.
+        assert values[2].integer_value == 40
         transition(ManageLifecycleNodes.Request.PAUSE, State.PRIMARY_STATE_INACTIVE)
         wait(lambda s: not s['nav']['localized'] and not s['nav']['canLocate'], 4)
         transition(ManageLifecycleNodes.Request.RESUME, State.PRIMARY_STATE_ACTIVE)
@@ -196,7 +197,8 @@ def run(tmp, composed, hybrid_only=False):
         seeds = []
         node.create_subscription(PoseWithCovarianceStamped, '/ofl/initialpose', seeds.append, 5)
         request('/nav/start', dict(selection, localization='ofl_prism'))
-        s = wait(locked, 55)
+        # The HTTP state and the test node's DDS subscription arrive independently.
+        s = wait(lambda s: locked(s) and len(seeds) >= 1, 55)
         assert s['nav']['method'] == 'ofl_prism' and len(seeds) == 1
         assert math.hypot(s['pose'][0]-.4, s['pose'][1]+.1) < .15 and abs(s['pose'][2]) > 3., s['pose']
         wait_active()
@@ -226,11 +228,11 @@ def run(tmp, composed, hybrid_only=False):
         request('/nav/goal', dict(rev=s['grid']['rev'], x=0., y=0., yaw=0.,
                                   id='test', stamp=s['stamp']), 409)
         scan = k3_scan(.1)
-        s = wait(locked, 15)
+        s = wait(lambda s: locked(s) and len(seeds) >= 2, 15)
         assert len(seeds) == 2 and abs(s['pose'][0]-.1) < .15, s['pose']
         print('Hybrid motion and global reset PASS', s['pose'], flush=True)
         request('/nav/initial', dict(rev=s['grid']['rev'], x=.1, y=-.1, yaw=3.14))
-        s = wait(locked)
+        s = wait(lambda s: locked(s) and len(seeds) >= 3)
         assert len(seeds) == 3 and abs(seeds[-1].pose.pose.position.x-.1) < .001
         send_tf = False
         wait(lambda s: not s['nav']['localized'], 3)
@@ -297,7 +299,25 @@ def run(tmp, composed, hybrid_only=False):
         s = wait(lambda s: locked(s) and abs(s['pose'][0]-.4) < .08)
         saved = list(scan.ranges)
 
-        # Use the same viable but mismatched scan for every prediction test.
+        def sparse(count):
+            valid = [i for i, r in enumerate(saved) if scan.range_min <= r < 10.]
+            assert len(valid) >= count
+            chosen = {valid[i*len(valid)//count] for i in range(count)}
+            return [r if i in chosen else math.inf for i, r in enumerate(saved)]
+
+        # A sparse scan is only a prediction input after a trusted fix.
+        scan.ranges = sparse(39)
+        before = wait(lambda s: locked(s) and phase(s) == 'predicting', 2)
+        set_odom(.06)
+        end = time.monotonic() + 1.2
+        s = wait(lambda s: locked(s) and phase(s) == 'predicting' and time.monotonic() > end, 2)
+        assert abs(s['pose'][0] - before['pose'][0] + .06) < .02, s['pose']
+        set_odom(0.)
+        scan.ranges = sparse(40)
+        wait(tracked, 4)
+        print('OFL prediction at 39 beams, matching at 40 PASS', flush=True)
+
+        # Use a viable but mismatched scan to exercise the normal fallback.
         mismatched = [8.] * 360
         scan.ranges = mismatched
         before = wait(lambda s: locked(s) and phase(s) == 'predicting', 2)
@@ -335,14 +355,20 @@ def run(tmp, composed, hybrid_only=False):
             request('/nav/pulse', dict(id='test', stamp=s['stamp']))
             return True
 
-        end = time.monotonic() + 4.
-        wait(lambda s: still_navigating(s) and predicting(s) and time.monotonic() >= end, 5)
+        # A short heartbeat interruption must preserve the existing Nav2 goal.
+        s = wait(lambda s: predicting(s) and s['nav']['heartbeat_age_ms'] >= 3500, 5)
+        assert s['nav']['busy'] and not s['nav']['stop_reason']
+        assert request('/nav/pulse', dict(id='test', stamp=s['stamp']))['accepted']
+        wait(lambda s: still_navigating(s) and s['nav']['heartbeat_age_ms'] < 500, 2)
         scan.ranges = saved
         wait(lambda s: still_navigating(s) and tracked(s), 2)
         print('OFL new goal, continuous navigation and automatic return PASS', flush=True)
-        # Matching fails again while driving. Only a real input fault should stop it.
-        scan.ranges = mismatched
-        wait(lambda s: still_navigating(s) and phase(s) == 'predicting', 2)
+        # Sparse but valid scans must not interrupt a goal. No valid returns must stop it.
+        scan.ranges = sparse(30)
+        end = time.monotonic() + 1.2
+        wait(lambda s: still_navigating(s) and phase(s) == 'predicting'
+             and time.monotonic() > end, 2)
+        print('Active goal retained during sparse input PASS', flush=True)
         scan.ranges = [float('inf')] * 360
 
         def lost(s):
@@ -357,6 +383,7 @@ def run(tmp, composed, hybrid_only=False):
                                   id='test', stamp=s['stamp']), 409)
         s = wait(lambda s: not s['nav']['busy'], 2)
         assert s['nav']['status'] == '导航已取消', s['nav']
+        assert '雷达异常' in s['nav']['stop_reason'], s['nav']
         # The HTTP response can arrive before the stop command's DDS callback.
         settled = time.monotonic() + .35
         wait(lambda s: time.monotonic() >= settled and commands, 2)
@@ -373,9 +400,12 @@ def run(tmp, composed, hybrid_only=False):
         send_tf = True
         wait(tracked, 3)
         print('OFL TF timeout PASS', flush=True)
+        scan.ranges = sparse(39)
+        wait(lambda s: locked(s) and phase(s) == 'predicting', 2)
         set_odom(2.)
         s = wait(lambda s: not s['nav']['localized'], 1.)
         assert phase(s) != 'predicting'
+        scan.ranges = saved
         wait(tracked, 5)
         print('OFL invalid beams and odometry jump PASS', flush=True)
         set_odom(0.)
@@ -384,9 +414,13 @@ def run(tmp, composed, hybrid_only=False):
         # Only after a sensor fault can local recovery fall back to a full search.
         send_tf = False
         wait(lambda s: phase(s) == 'recovering', 2)
-        scan.ranges = mismatched
+        # Local recovery must expire even if every scan is below the matching threshold.
+        scan.ranges = sparse(39)
         send_tf = True
-        wait(lambda s: phase(s) in ('searching', 'failed'), 8)
+        start = time.monotonic()
+        s = wait(lambda s: phase(s) in ('searching', 'failed'), 8)
+        assert time.monotonic()-start >= 5.5 and not s['nav']['localized'], s['nav']
+        wait(lambda s: phase(s) == 'failed' and not s['nav']['localized'], 3)
         scan.ranges = saved
         wait(tracked, 5)
         print('OFL global fallback PASS', flush=True)

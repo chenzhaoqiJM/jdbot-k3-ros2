@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <nlohmann/json_fwd.hpp>
@@ -30,10 +31,11 @@ class Navigation {
   bool waitingPose() const;
   const std::string& mapFile() const;
   void invalidatePose();
-  std::string tick(bool scan, bool chassis, bool grid, const nlohmann::json& robot);
-  void shutdown();
-  void cancel();
-  void heartbeat(const std::string& id);
+  std::string tick(bool scan, bool chassis, bool grid, const nlohmann::json& robot,
+                   bool lidarGap = false);
+  void shutdown(const std::string& reason = "网页服务停止");
+  void cancel(const std::string& reason);
+  bool heartbeat(const std::string& id, int64_t stamp);
   std::string setPose(double x, double y, double yaw, const std::string& owner,
                       bool automatic = false);
   nlohmann::json state() const;

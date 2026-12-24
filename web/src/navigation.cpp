@@ -106,7 +106,10 @@ struct Navigation::Impl {
   rclcpp::Subscription<Velocity>::SharedPtr navVelocity;
   Clock::time_point lastMotion{};
   Clock::time_point stage{}, lastOdom{}, pulse{}, requested{}, cancelling{}, lastCheck{};
-  std::string key, file, owner, status;
+  // 仅自主导航使用宽限期，速度转发与目标取消共用一个截止时间。
+  static constexpr auto heartbeatTimeout = 15s;
+  bool expired() const { return Clock::now() - pulse >= heartbeatTimeout; }
+  std::string key, file, owner, status, stopReason;
   fs::path params;
   Handle::SharedPtr handle;
   size_t generation = 0;
@@ -126,7 +129,7 @@ struct Navigation::Impl {
         "/jdbot_web/nav_cmd_vel", 1, [this](Velocity::ConstSharedPtr cmd) {
           if (cmd->linear.x != 0 || cmd->angular.z != 0) lastMotion = Clock::now();
           if (handle && !cancellingNow() && ready && localized && hasOdom() &&
-              (method == "amcl" || freshFix()) && Clock::now() - pulse < 2500ms)
+              (method == "amcl" || freshFix()) && !expired())
             drive->publish(*cmd);
         });
     action = rclcpp_action::create_client<Navigate>(node, "/navigate_to_pose");
@@ -221,6 +224,14 @@ struct Navigation::Impl {
   }
   bool hasOdom() const { return Clock::now() - lastOdom < 1500ms; }
   bool cancellingNow() const { return cancelling != Clock::time_point{}; }
+  void recordStop(const std::string& reason) {
+    if (!stopReason.empty()) return;  // 保留最早的故障，避免被后续取消回调覆盖。
+    stopReason = reason;
+    RCLCPP_WARN(node->get_logger(), "导航任务终止 goal=%zu method=%s reason=%s heartbeat_age_ms=%ld",
+                generation, method.c_str(), reason.c_str(),
+                static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                    Clock::now() - pulse).count()));
+  }
   void finish(const std::string& text) {
     if (handle) drive->publish(Velocity{});
     ++generation;
@@ -230,6 +241,10 @@ struct Navigation::Impl {
     distance = target = nullptr;
     route = json::array();
     status = text;
+  }
+  void fail(const std::string& reason) {
+    recordStop(reason);
+    finish("导航失败，请检查路径和定位");
   }
   void requestCancel() {
     if (!handle) return;
@@ -244,7 +259,7 @@ struct Navigation::Impl {
     rclcpp_action::Client<Navigate>::SendGoalOptions opt;
     opt.goal_response_callback = [this, seq](Handle::SharedPtr h) {
       if (seq != generation) return;
-      if (!h) return finish("Nav2 拒绝了目标，请检查定位和目标位置");
+      if (!h) return fail("Nav2 拒绝了目标，请检查定位和目标位置");
       handle = h;
       if (cancellingNow())
         requestCancel();
@@ -258,12 +273,14 @@ struct Navigation::Impl {
     opt.result_callback = [this, seq](const Handle::WrappedResult& result) {
       if (seq != generation) return;
       using Code = rclcpp_action::ResultCode;
-      if (result.code == Code::SUCCEEDED)
-        finish("已到达目标");
-      else if (result.code == Code::CANCELED)
+      if (cancellingNow() || result.code == Code::CANCELED) {
+        recordStop("Nav2 取消了目标");
         finish("导航已取消");
-      else
-        finish("导航失败，请检查路径和定位");
+      } else if (result.code == Code::SUCCEEDED) {
+        finish("已到达目标");
+      } else {
+        fail(result.code == Code::ABORTED ? "Nav2 执行失败（ABORTED）" : "Nav2 执行结果未知");
+      }
     };
     Navigate::Goal goal;
     goal.pose = pose;
@@ -299,6 +316,7 @@ std::string Navigation::select(const fs::path& dir, const std::string& key,
   const auto file = library::lookup(dir, key);
   if (file.empty()) return "地图不存在或图像文件无效";
   auto& n = *impl;
+  n.stopReason.clear();
   n.method = method;
   n.composition = composition;
   n.tracking = "searching";
@@ -352,18 +370,26 @@ void Navigation::invalidatePose() {
   impl->status.clear();
 }
 
-void Navigation::cancel() {
+void Navigation::cancel(const std::string& reason) {
   if (!busy() || impl->cancellingNow()) return;
   impl->cancelling = Clock::now();
+  impl->recordStop(reason);
   impl->status = "取消中";
   impl->drive->publish(Velocity{});
   impl->requestCancel();
 }
-void Navigation::heartbeat(const std::string& id) {
-  if (id == impl->owner) impl->pulse = Clock::now();
+bool Navigation::heartbeat(const std::string& id, int64_t stamp) {
+  auto& n = *impl;
+  if (!busy() || n.cancellingNow() || n.expired() || id != n.owner) return false;
+  // 按车端 /state 的采样时刻续期。重复、乱序和延迟到达的包不能延长断线时间。
+  const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+      Clock::now().time_since_epoch()).count();
+  if (stamp <= 0 || stamp > now || now - stamp >= 5000) return false;
+  n.pulse = std::max(n.pulse, Clock::time_point(std::chrono::milliseconds(stamp)));
+  return true;
 }
-void Navigation::shutdown() {
-  cancel();
+void Navigation::shutdown(const std::string& reason) {
+  cancel(reason);
   impl->finish("");
   impl->key.clear();
   impl->method.clear();
@@ -379,13 +405,15 @@ void Navigation::shutdown() {
   }
 }
 
-std::string Navigation::tick(bool scan, bool chassis, bool grid, const json& robot) {
+std::string Navigation::tick(bool scan, bool chassis, bool grid, const json& robot,
+                             bool lidarGap) {
   auto& n = *impl;
   const bool endedOdom = n.odometry.poll(), endedNav = n.nav2.poll();
   n.progressShutdown();
   if (!enabled()) return "";
   const auto now = Clock::now();
-  if (endedOdom || endedNav) return "导航或里程计进程已退出，请检查日志";
+  if (endedOdom) return "激光里程计进程已退出";
+  if (endedNav) return "Nav2 进程已退出";
   if (!chassis) return "底盘连接中断，已停止导航";
   if (scan && !n.odometry.active()) {
     if (!n.odometry.start(
@@ -411,9 +439,15 @@ std::string Navigation::tick(bool scan, bool chassis, bool grid, const json& rob
     n.ready = n.canLocate && n.navVelocity->get_publisher_count() && n.action->action_server_is_ready();
     n.lastCheck = now;
   }
+  const auto lossReason = [&]() -> const char* {
+    if (!scan || lidarGap) return "雷达异常，/scan 中断或无有效测距";
+    if (!n.hasOdom()) return "激光里程计 /odom 超时";
+    if (robot.is_null()) return "定位丢失，地图 TF 不可用";
+    return "定位丢失，跟踪中断或位姿超时";
+  };
   if (selfLocalizing()) {
     if (n.lost || (n.localized && (!n.freshFix() || robot.is_null() || !canLocate()))) {
-      cancel();
+      cancel(lossReason());
       n.localized = n.lost = false;
       n.lastFix = {};
       if (n.hasEstimate()) n.tracking = "lost";
@@ -431,9 +465,12 @@ std::string Navigation::tick(bool scan, bool chassis, bool grid, const json& rob
       now - n.stage > 100s)
     return "Nav2 未就绪，请检查地图和节点日志";
   if (busy()) {
-    if (!n.localized || !scan || !n.hasOdom() || robot.is_null() || !n.ready ||
-        now - n.pulse > 2500ms)
-      cancel();
+    if (!n.localized || !scan || !n.hasOdom() || robot.is_null() || !n.canLocate)
+      cancel(lossReason());
+    else if (!n.ready)
+      cancel("Nav2 未就绪，速度输出或动作服务不可用");
+    else if (n.expired())
+      cancel("网页心跳超时");
     if (n.cancellingNow() && now - n.cancelling > 2s) return "取消目标未确认，已关闭导航";
     if (!n.handle && now - n.requested > 6s) return "Nav2 未确认目标，已关闭导航";
   }
@@ -497,6 +534,7 @@ std::string Navigation::setPose(double x, double y, double yaw, const std::strin
     for (auto& pub : n.node->get_publishers_info_by_topic("/cmd_vel")) {
       if (pub.node_name() != "jdbot_web") return "其他节点正在发布底盘速度，无法接管导航";
     }
+    n.stopReason.clear();
     n.owner = owner;
     n.target = {x, y, yaw};
     n.pulse = n.requested;
@@ -504,7 +542,7 @@ std::string Navigation::setPose(double x, double y, double yaw, const std::strin
     try {
       n.send(msg);
     } catch (const std::exception&) {
-      n.finish("发送目标失败");
+      n.fail("Nav2 发送目标失败");
       return n.status;
     }
   }
@@ -516,7 +554,10 @@ json Navigation::state() const {
   return {{"use_composition", n.composition}, {"method", n.method}, {"canLocate", selfLocalizing() ? canLocate() : ready()},
           {"map", n.key},       {"odom", enabled() && n.hasOdom()},
           {"ready", n.ready},   {"localized", n.localized},
-          {"status", n.status}, {"busy", busy()},
+          {"status", n.status}, {"busy", busy()}, {"stop_reason", n.stopReason},
+          {"heartbeat_timeout_s", Impl::heartbeatTimeout.count()},
+          {"heartbeat_age_ms", busy() ? std::chrono::duration_cast<std::chrono::milliseconds>(
+              Clock::now() - n.pulse).count() : 0},
           {"target", n.target}, {"distance", n.distance},
           {"plan", n.route},    {"params", n.params.filename().string()}};
 }

@@ -244,7 +244,10 @@ class Localizer : public nav2_util::LifecycleNode {
       const double d = std::hypot(x, y);
       if (d > 0 && d < params.max_range) points.push_back({d, std::atan2(y, x)});
     }
-    if (points.size() < static_cast<size_t>(minPoints)) return rejectInput("too few usable beams");
+    // 完全没有有效测距时停止更新，不能用空扫描给定位续期。
+    if (points.empty()) return rejectInput("no usable beams");
+    const bool sparse = points.size() < static_cast<size_t>(minPoints);
+    if (sparse && !mapOdom) return rejectInput("too few usable beams for initialization");
     if (mapOdom) {
       const double dt = (stamp.nanoseconds() - odomStamp) * 1e-9;
       if (dt <= 0) return rejectInput("non-monotonic scan midpoint");
@@ -259,14 +262,19 @@ class Localizer : public nav2_util::LifecycleNode {
     }
     lastOdom = odom;
     odomStamp = stamp.nanoseconds();
-    if (recovery && Clock::now() - recoveryStart >= 6s) {
-      RCLCPP_WARN(get_logger(), "OFL local recovery timed out, starting global search");
-      restart("searching");
-    }
     const bool local = mapOdom || recovery || manual;
     const auto prior = mapOdom    ? compose(*mapOdom, odom)
                        : recovery ? compose(*recovery, odom)
                                   : manual.value_or(Pose{});
+    // 稀疏帧只允许沿可信的 map → odom 推算，必须先通过上面的里程计连续性检查。
+    if (sparse) {
+      consistent = 0;
+      if ((now() - stamp).seconds() > .5) return rejectInput("stale scan after TF lookup");
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+                           "OFL sparse scan: beams=%zu min=%ld, skipping map match",
+                           points.size(), static_cast<long>(minPoints));
+      return predict(prior, stamp);
+    }
     MatcherThreads threads;
     const auto candidates = local ? engine->track(points, prior) : engine->localize(points);
     if ((now() - stamp).seconds() > .5) return rejectInput("scan expired during matching");
@@ -387,10 +395,10 @@ class Localizer : public nav2_util::LifecycleNode {
     if (window < 1 || window > 180)
       throw std::invalid_argument("Invalid OFL track_angle_window_deg");
     params.track_angle_window_deg = static_cast<int>(window);
-    minPoints = setting<int64_t>("min_valid_points", 80);
+    minPoints = setting<int64_t>("min_valid_points", 40);
     wallLimit = setting("max_wall_miss_fraction", .45);
     scoreRatio = setting("min_score_ratio", 1.05);
-    gain = setting("correction_gain", .35);
+    gain = setting("correction_gain", .20);
     fallback = setting("enable_odom_fallback", true);
     seedOnly = setting("seed_only", false);
     confirmFrames = setting<int64_t>("recovery_confirm_frames", 2);
@@ -414,9 +422,9 @@ class Localizer : public nav2_util::LifecycleNode {
       states = create_publisher<Status>("ofl/status", 1);
       RCLCPP_INFO(get_logger(),
                   "OFL configured: scan=%s resolution=%.3f max_range=%.2f "
-                  "gain=%.3f odom_fallback=%s",
+                  "gain=%.3f odom_fallback=%s min_valid_points=%ld",
                   scanTopic.c_str(), params.match_resolution, params.max_range, gain,
-                  fallback ? "true" : "false");
+                  fallback ? "true" : "false", static_cast<long>(minPoints));
       return Result::SUCCESS;
     } catch (const std::exception& e) {
       RCLCPP_ERROR(get_logger(), "OFL configure: %s", e.what());
@@ -464,7 +472,13 @@ class Localizer : public nav2_util::LifecycleNode {
           }
         });
     watchdog = create_wall_timer(100ms, [this] {
-      if (mapOdom && Clock::now() - lastOutput > 800ms) stopTracking("scan or TF timeout");
+      const auto now = Clock::now();
+      if (mapOdom && now - lastOutput > 800ms) stopTracking("scan or TF timeout");
+      // 恢复超时独立于扫描回调，点数不足或 TF 缺失时也能退出局部恢复。
+      if (recovery && now - recoveryStart >= 6s) {
+        RCLCPP_WARN(get_logger(), "OFL local recovery timed out, starting global search");
+        restart("searching");
+      }
     });
     createBond();
     return Result::SUCCESS;
