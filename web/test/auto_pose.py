@@ -133,7 +133,7 @@ def run(tmp):
     proc = subprocess.Popen([binary, '--ros-args', '-r', '/cmd_vel:=/ofl_test_velocity'], env=env)
     try:
         wait(lambda: request()['online'])
-        request('/nav/start', dict(map='saved/room'))
+        request('/nav/start', dict(map='saved/room', localization='amcl'))
         wait(lambda: (tmp/'launch.log').exists() and 'web_nav' in (tmp/'launch.log').read_text())
         maps.publish(grid)
         wait(lambda: request()['nav']['ready'])

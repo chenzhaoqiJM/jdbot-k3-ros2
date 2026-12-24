@@ -9,7 +9,9 @@
 #include <cmath>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
+#include <nav2_util/lifecycle_node.hpp>
 #include <nav_msgs/msg/occupancy_grid.hpp>
+#include <rclcpp_components/register_node_macro.hpp>
 #include <optional>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/laser_scan.hpp>
@@ -18,6 +20,7 @@
 
 #include "oriented_field_localization/oriented_field_matcher.hpp"
 
+namespace jdbot_ofl {
 namespace {
 using namespace std::chrono_literals;
 namespace ofl = oriented_field_localization;
@@ -53,12 +56,27 @@ Pose interpolate(const Pose& a, const Pose& b, double gain) {
           wrap(a.yaw + gain * wrap(b.yaw - a.yaw))};
 }
 
-class Localizer : public rclcpp::Node {
-  tf2_ros::Buffer buffer{get_clock()};
-  tf2_ros::TransformListener listener{buffer};
-  tf2_ros::TransformBroadcaster broadcaster{*this};
-  rclcpp::Publisher<Fix>::SharedPtr fixes;
-  rclcpp::Publisher<Status>::SharedPtr states;
+// Do not change the OpenMP settings of other components sharing this executor.
+struct MatcherThreads {
+  int previous = omp_get_max_threads();
+  MatcherThreads() { omp_set_num_threads(std::min(6, previous)); }
+  ~MatcherThreads() { omp_set_num_threads(previous); }
+};
+}  // namespace
+
+class Localizer : public nav2_util::LifecycleNode {
+  using Result = nav2_util::CallbackReturn;
+  using State = rclcpp_lifecycle::State;
+  std::unique_ptr<tf2_ros::Buffer> buffer;
+  std::unique_ptr<tf2_ros::TransformListener> listener;
+  std::unique_ptr<tf2_ros::TransformBroadcaster> broadcaster;
+  rclcpp_lifecycle::LifecyclePublisher<Fix>::SharedPtr fixes;
+  rclcpp_lifecycle::LifecyclePublisher<Status>::SharedPtr states;
+  std::string globalFrame, odomFrame, baseFrame, scanTopic, mapTopic;
+  ofl::MatcherParams params;
+  double wallLimit, scoreRatio, gain, tolerance;
+  int64_t minPoints, confirmFrames;
+  bool fallback;
   rclcpp::Subscription<Grid>::SharedPtr maps;
   rclcpp::Subscription<Scan>::SharedPtr scans;
   rclcpp::Subscription<Initial>::SharedPtr seeds;
@@ -103,12 +121,9 @@ class Localizer : public rclcpp::Node {
     engine.reset();
     const auto& g = msg->info;
     try {
-      ofl::MatcherParams params;
-      params.margin_pixels = params.recommendedMargin();
-      params.track_search_m = .55;
-      params.track_angle_window_deg = 24;
+      MatcherThreads threads;
       const double scale = g.resolution / params.match_resolution, pad = 2 * params.margin_pixels;
-      if (msg->header.frame_id != "map" || !g.width || !g.height ||
+      if (msg->header.frame_id != globalFrame || !g.width || !g.height ||
           msg->data.size() != size_t(g.width) * g.height || msg->data.size() > 16000000 ||
           !(g.width * scale >= 8 && g.height * scale >= 8 &&
             (g.width * scale + pad) * (g.height * scale + pad) <= 8000000))
@@ -143,7 +158,7 @@ class Localizer : public rclcpp::Node {
 
   Pose lookup(const std::string& parent, const std::string& child, const rclcpp::Time& at) {
     const auto t =
-        buffer.lookupTransform(parent, child, at, rclcpp::Duration::from_seconds(.12)).transform;
+        buffer->lookupTransform(parent, child, at, rclcpp::Duration::from_seconds(.12)).transform;
     return {t.translation.x, t.translation.y, yaw(t.rotation)};
   }
 
@@ -173,6 +188,7 @@ class Localizer : public rclcpp::Node {
   }
 
   void predict(const Pose& prior, const rclcpp::Time& stamp) {
+    if (!fallback) return stopTracking("odometry fallback disabled");
     if (!freeCell(prior)) return stopTracking("prediction outside free space");
     state("predicting");
     publish(prior, stamp);
@@ -181,15 +197,15 @@ class Localizer : public rclcpp::Node {
   void publish(const Pose& base, const rclcpp::Time& stamp) {
     // Keep the correction available between scans, without extrapolating odometry.
     geometry_msgs::msg::TransformStamped tf;
-    tf.header.frame_id = "map";
-    tf.child_frame_id = "odom";
-    tf.header.stamp = stamp + rclcpp::Duration::from_seconds(.4);
+    tf.header.frame_id = globalFrame;
+    tf.child_frame_id = odomFrame;
+    tf.header.stamp = stamp + rclcpp::Duration::from_seconds(tolerance);
     tf.transform.translation.x = mapOdom->x;
     tf.transform.translation.y = mapOdom->y;
     tf.transform.rotation = rotation(mapOdom->yaw);
-    broadcaster.sendTransform(tf);
+    broadcaster->sendTransform(tf);
     Fix msg;
-    msg.header.frame_id = "map";
+    msg.header.frame_id = globalFrame;
     msg.header.stamp = stamp;
     msg.pose.position.x = base.x;
     msg.pose.position.y = base.y;
@@ -209,17 +225,17 @@ class Localizer : public rclcpp::Node {
     const auto stamp = start + rclcpp::Duration::from_seconds(span * .5);
     const auto age = (now() - stamp).seconds();
     if (!(age >= -.1 && age <= .5)) return rejectInput("stale scan");
-    const Pose sensor = lookup("base_footprint", scan.header.frame_id, stamp);
-    const Pose odom = lookup("odom", "base_footprint", stamp);
+    const Pose sensor = lookup(baseFrame, scan.header.frame_id, stamp);
+    const Pose odom = lookup(odomFrame, baseFrame, stamp);
     std::vector<ofl::Beam> points;
     for (size_t i = 0; i < scan.ranges.size(); ++i) {
       double r = scan.ranges[i], a = sensor.yaw + scan.angle_min + i * double(scan.angle_increment);
-      if (!(r >= scan.range_min && r > 0 && r < scan.range_max && r < 10)) continue;
+      if (!(r >= scan.range_min && r > 0 && r < scan.range_max && r < params.max_range)) continue;
       const double x = sensor.x + r * std::cos(a), y = sensor.y + r * std::sin(a);
       const double d = std::hypot(x, y);
-      if (d > 0 && d < 10) points.push_back({d, std::atan2(y, x)});
+      if (d > 0 && d < params.max_range) points.push_back({d, std::atan2(y, x)});
     }
-    if (points.size() < 80) return rejectInput("fewer than 80 usable beams");
+    if (points.size() < static_cast<size_t>(minPoints)) return rejectInput("too few usable beams");
     if (mapOdom) {
       const double dt = (stamp.nanoseconds() - odomStamp) * 1e-9;
       if (dt <= 0) return rejectInput("non-monotonic scan midpoint");
@@ -242,6 +258,7 @@ class Localizer : public rclcpp::Node {
     const auto prior = mapOdom    ? compose(*mapOdom, odom)
                        : recovery ? compose(*recovery, odom)
                                   : manual.value_or(Pose{});
+    MatcherThreads threads;
     const auto candidates = local ? engine->track(points, prior) : engine->localize(points);
     if ((now() - stamp).seconds() > .5) return rejectInput("scan expired during matching");
     const Pose best = candidates.empty() ? Pose{} : candidates.front();
@@ -250,11 +267,11 @@ class Localizer : public rclcpp::Node {
     const char* reason = nullptr;
     if (!(best.score > 0))
       reason = "no candidate";
-    else if (!local && !(second > 0 && best.score >= 1.05 * second))
+    else if (!local && !(second > 0 && best.score >= scoreRatio * second))
       reason = "ambiguous";
     else if (!freeCell(best))
       reason = "occupied or unknown";
-    else if (!(miss <= .45))
+    else if (!(miss <= wallLimit))
       reason = "wall mismatch";
     else if (local && !near(best, prior, mapOdom ? .30 : .50, (mapOdom ? 12 : 24) * rad))
       reason = "correction too large";
@@ -287,18 +304,18 @@ class Localizer : public rclcpp::Node {
       const auto correction = compose(best, inverse(odom));
       if (!consistent || !near(compose(firstGuess, odom), best, .10, 4 * rad)) {
         firstGuess = correction;
-        consistent = 1;
-        return predict(prior, stamp);
+        consistent = 0;
       }
+      if (++consistent < confirmFrames) return predict(prior, stamp);
     }
-    const Pose corrected = mapOdom ? interpolate(prior, best, .35) : best;
+    const Pose corrected = mapOdom ? interpolate(prior, best, gain) : best;
     if (!freeCell(corrected)) {
       consistent = 0;
       return predict(prior, stamp);
     }
     if (phase == "predicting")
-      RCLCPP_INFO(get_logger(), "OFL map match restored after %.2fs, %.2fm, %.1f deg",
-                  elapsed(), distance, turn / rad);
+      RCLCPP_INFO(get_logger(), "OFL map match restored after %.2fs, %.2fm, %.1f deg", elapsed(),
+                  distance, turn / rad);
     mapOdom = compose(corrected, inverse(odom));
     recovery.reset();
     manual.reset();
@@ -309,15 +326,94 @@ class Localizer : public rclcpp::Node {
     publish(corrected, stamp);
   }
 
+  // YAML overrides are read at startup. Reject runtime writes instead of
+  // accepting changes that would invalidate a live matcher or TF tree.
+  template <typename T>
+  T setting(const std::string& name, T value) {
+    rcl_interfaces::msg::ParameterDescriptor descriptor;
+    descriptor.read_only = true;
+    return declare_parameter<T>(name, value, descriptor);
+  }
+
+  void release() {
+    watchdog.reset();
+    scans.reset();
+    seeds.reset();
+    reset.reset();
+    maps.reset();
+    broadcaster.reset();
+    listener.reset();
+    buffer.reset();
+    engine.reset();
+    grid.reset();
+    mapOdom.reset();
+    manual.reset();
+    recovery.reset();
+    lastScan = odomStamp = 0;
+  }
+
  public:
-  Localizer() : Node("ofl") {
-    RCLCPP_INFO(get_logger(), "OFL continuous odometry fallback enabled");
-    fixes = create_publisher<Fix>("ofl/pose", 1);
-    states = create_publisher<Status>("ofl/status", 1);
-    maps = create_subscription<Grid>("map", rclcpp::QoS(1).transient_local(),
+  explicit Localizer(const rclcpp::NodeOptions& options = rclcpp::NodeOptions())
+      : nav2_util::LifecycleNode("ofl", "", options) {
+    globalFrame = setting<std::string>("global_frame_id", "map");
+    odomFrame = setting<std::string>("odom_frame_id", "odom");
+    baseFrame = setting<std::string>("base_frame_id", "base_footprint");
+    scanTopic = setting<std::string>("scan_topic", "scan");
+    mapTopic = setting<std::string>("map_topic", "map");
+    params.match_resolution = setting("match_resolution", .05);
+    params.max_range = setting("max_range", 10.);
+    params.track_search_m = setting("track_search_m", .55);
+    const auto window = setting<int64_t>("track_angle_window_deg", 24);
+    if (window < 1 || window > 180)
+      throw std::invalid_argument("Invalid OFL track_angle_window_deg");
+    params.track_angle_window_deg = static_cast<int>(window);
+    minPoints = setting<int64_t>("min_valid_points", 80);
+    wallLimit = setting("max_wall_miss_fraction", .45);
+    scoreRatio = setting("min_score_ratio", 1.05);
+    gain = setting("correction_gain", .35);
+    fallback = setting("enable_odom_fallback", true);
+    confirmFrames = setting<int64_t>("recovery_confirm_frames", 2);
+    tolerance = setting("transform_tolerance", .4);
+  }
+
+  Result on_configure(const State&) override {
+    try {
+      if (globalFrame.empty() || odomFrame.empty() || baseFrame.empty() ||
+          globalFrame == odomFrame || odomFrame == baseFrame || globalFrame == baseFrame ||
+          mapTopic.empty() || scanTopic.empty() || minPoints < 1 || confirmFrames < 1 ||
+          !(wallLimit >= 0 && wallLimit <= 1 && gain > 0 && gain <= 1 && scoreRatio >= 1 &&
+            std::isfinite(scoreRatio) && tolerance >= 0 && tolerance <= 10 &&
+            params.match_resolution > 0 && std::isfinite(params.match_resolution) &&
+            params.max_range > 0 && params.max_range / params.match_resolution <= 900 &&
+            params.track_search_m > 0 && params.track_search_m <= params.max_range))
+        throw std::invalid_argument("Invalid OFL frames, topics or matcher limits");
+      params.margin_pixels = params.recommendedMargin();
+      ofl::validateMatcherParams(params);
+      fixes = create_publisher<Fix>("ofl/pose", 1);
+      states = create_publisher<Status>("ofl/status", 1);
+      RCLCPP_INFO(get_logger(),
+                  "OFL configured: scan=%s resolution=%.3f max_range=%.2f "
+                  "gain=%.3f odom_fallback=%s",
+                  scanTopic.c_str(), params.match_resolution, params.max_range, gain,
+                  fallback ? "true" : "false");
+      return Result::SUCCESS;
+    } catch (const std::exception& e) {
+      RCLCPP_ERROR(get_logger(), "OFL configure: %s", e.what());
+      return Result::FAILURE;
+    }
+  }
+
+  Result on_activate(const State&) override {
+    buffer = std::make_unique<tf2_ros::Buffer>(get_clock());
+    listener = std::make_unique<tf2_ros::TransformListener>(*buffer, this);
+    broadcaster = std::make_unique<tf2_ros::TransformBroadcaster>(*this);
+    fixes->on_activate();
+    states->on_activate();
+    restart("searching");
+    maps = create_subscription<Grid>(mapTopic, rclcpp::QoS(1).transient_local(),
                                      [this](Grid::ConstSharedPtr m) { load(m); });
     seeds = create_subscription<Initial>("initialpose", 1, [this](Initial::ConstSharedPtr m) {
-      if (!grid || m->header.frame_id != "map") return;
+      if (!grid || m->header.frame_id != globalFrame) return;
       const auto& p = m->pose.pose;
       const Pose seed{p.position.x, p.position.y, yaw(p.orientation)};
       if (!freeCell(seed)) return;
@@ -329,7 +425,7 @@ class Localizer : public rclcpp::Node {
                               [this](const std::shared_ptr<Reset::Request>,
                                      std::shared_ptr<Reset::Response>) { restart("searching"); });
     scans = create_subscription<Scan>(
-        "scan", rclcpp::SensorDataQoS().keep_last(1), [this](Scan::ConstSharedPtr m) {
+        scanTopic, rclcpp::SensorDataQoS().keep_last(1), [this](Scan::ConstSharedPtr m) {
           try {
             match(*m);
           } catch (const tf2::TransformException& e) {
@@ -341,17 +437,33 @@ class Localizer : public rclcpp::Node {
           }
         });
     watchdog = create_wall_timer(100ms, [this] {
-      if (mapOdom && Clock::now() - lastOutput > 800ms)
-        stopTracking("scan or TF timeout");
+      if (mapOdom && Clock::now() - lastOutput > 800ms) stopTracking("scan or TF timeout");
     });
+    createBond();
+    return Result::SUCCESS;
+  }
+
+  Result on_deactivate(const State&) override {
+    state("inactive");
+    release();
+    fixes->on_deactivate();
+    states->on_deactivate();
+    destroyBond();
+    return Result::SUCCESS;
+  }
+
+  Result on_cleanup(const State&) override {
+    release();
+    fixes.reset();
+    states.reset();
+    return Result::SUCCESS;
+  }
+
+  Result on_shutdown(const State& state) override {
+    if (states && states->is_activated()) on_deactivate(state);
+    return on_cleanup(state);
   }
 };
-}  // namespace
+}  // namespace jdbot_ofl
 
-int main(int argc, char** argv) {
-  rclcpp::init(argc, argv);
-  cv::setNumThreads(1);
-  omp_set_num_threads(std::min(6, omp_get_max_threads()));
-  rclcpp::spin(std::make_shared<Localizer>());
-  rclcpp::shutdown();
-}
+RCLCPP_COMPONENTS_REGISTER_NODE(jdbot_ofl::Localizer)

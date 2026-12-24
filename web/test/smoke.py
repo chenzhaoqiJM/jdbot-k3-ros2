@@ -237,10 +237,11 @@ def test_web():
             request("/stop", {})
             wait_for(lambda: not request("/state")["stopping"])
             assert request("/state")["grid"] == grid
-            request("/nav/start", selection)  # Old clients omit params.
+            request("/nav/start", selection)  # Old clients omit params and localization.
             request("/network", dict(switch, stamp=request("/state")["stamp"]), 409)
             assert request("/state")["grid"] is None
             assert request("/state")["nav"]["params"] == theta
+            assert request("/state")["nav"]["method"] == "ofl"
             request("/nav/start", dict(selection, params=dev), 409)
             request("/maps/trash", {"key": "saved/room"}, 409)
             request("/maps/rename", {"key": "saved/room", "name": "active"}, 409)
@@ -257,7 +258,8 @@ def test_web():
             node.create_timer(.05, lambda: lidar_odom.publish(sample))
             adjusted = Path(tmp) / ".cache/jdbot_web/navigation.yaml"
             command = f"launch jdbot_web web_nav.launch.xml map:={adjusted} params:={config}/"
-            wait_for(lambda: command + theta in log.read_text().splitlines())
+            wait_for(lambda: command + theta + " localization:=ofl use_composition:=True"
+                     in log.read_text().splitlines())
             assert "free_thresh: 0.19" in adjusted.read_text()
             assert str(Path(tmp) / "room.pgm") in adjusted.read_text()
             assert "free_thresh: 0.25" in (Path(tmp) / "room.yaml").read_text()
@@ -267,9 +269,12 @@ def test_web():
             assert not request("/state")["nav"]["map"]
             assert not request("/state")["nav"]["params"]
             for params in (smac, dev, rpp):
-                request("/nav/start", dict(selection, params=params))
+                request("/nav/start", dict(selection, params=params, localization="amcl",
+                                           use_composition=False))
                 assert request("/state")["nav"]["params"] == params
-                wait_for(lambda: command + params in log.read_text().splitlines())
+                assert request("/state")["nav"]["method"] == "amcl"
+                wait_for(lambda: command + params + " localization:=amcl use_composition:=False"
+                         in log.read_text().splitlines())
                 request("/nav/stop", {})
                 wait_for(lambda: not request("/state")["stopping"])
                 assert not request("/state")["nav"]["params"]

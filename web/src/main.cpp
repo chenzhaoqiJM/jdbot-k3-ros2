@@ -253,14 +253,16 @@ class Robot {
     scan.reset();
   }
 
+  static constexpr const char* defaultLocalization = "ofl";
+
   Reply begin(const std::string& key = "", const std::string& params = "",
-              const std::string& method = "amcl") {
+              const std::string& method = defaultLocalization, bool composition = true) {
     if (mapping || nav.enabled() || nav.stopping() || lidar.active() || slam.active() ||
         saver.active())
       return error("请先停止当前的建图或导航任务");
     if (!online()) return error("底盘未就绪，请检查 /odom_base 和 /cmd_vel");
     if (!key.empty()) {
-      auto reason = nav.select(maps, key, params, method);
+      auto reason = nav.select(maps, key, params, method, composition);
       if (!reason.empty()) return error(reason);
     }
     brake();
@@ -477,7 +479,8 @@ class Robot {
         const auto key = message.at("map").get<std::string>();
         if (key.empty()) return error("请选择地图");
         return begin(key, message.value("params", Navigation::defaultParams),
-                     message.value("localization", std::string("amcl")));
+                     message.value("localization", std::string(defaultLocalization)),
+                     message.value("use_composition", true));
       }
       if (path == "/nav/relocalize") {
         const auto stamp = message.at("stamp").get<int64_t>();
@@ -584,6 +587,12 @@ class Robot {
     slam.stop();
     lidar.stop();
     chassis.stop();
+    // Service termination also has to process lifecycle service responses.
+    const auto deadline = Clock::now() + 6s;
+    while (nav.stopping() && rclcpp::ok() && Clock::now() < deadline) {
+      executor.spin_once(20ms);
+      nav.tick(false, false, false, nullptr);
+    }
   }
 };
 }  // namespace

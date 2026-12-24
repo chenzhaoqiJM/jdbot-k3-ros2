@@ -1,58 +1,55 @@
+"""K3 激光导航入口."""
 import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (
-    DeclareLaunchArgument, GroupAction, IncludeLaunchDescription,
-    SetEnvironmentVariable, Shutdown,
-)
-from launch.conditions import LaunchConfigurationEquals
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, SetEnvironmentVariable
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import EnvironmentVariable, LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.descriptions import ParameterFile
+from nav2_common.launch import RewrittenYaml
 
 
 def generate_launch_description():
+    """定位和导航共用参数文件，开启组件模式时也共用 Nav2 容器."""
     share = get_package_share_directory('jdbot_navigation')
-    nav2 = os.path.join(get_package_share_directory('nav2_bringup'), 'launch')
     config = os.path.join(share, 'config')
-    map_file = LaunchConfiguration('map')
-    use_sim_time = LaunchConfiguration('use_sim_time', default='false')
-    autostart = LaunchConfiguration('autostart', default='true')
-    common = {
-        'use_sim_time': use_sim_time,
-        'autostart': autostart,
-        'params_file': LaunchConfiguration('params'),
-    }
+    nav2 = get_package_share_directory('nav2_bringup')
+    container = 'nav2_container'
+    common = {'container_name': container, 'params_file': LaunchConfiguration('params')}
+    dds_profile = 'FASTRTPS_DEFAULT_PROFILES_FILE'
+
+    # 容器也要接收完整 YAML，控制器内部创建的代价地图才能读到足迹和插件配置。
+    params = ParameterFile(RewrittenYaml(
+        source_file=common['params_file'],
+        param_rewrites={'use_sim_time': LaunchConfiguration('use_sim_time'),
+                        'yaml_filename': LaunchConfiguration('map')},
+        convert_types=True), allow_substs=True)
 
     return LaunchDescription([
-        SetEnvironmentVariable(
-            'FASTRTPS_DEFAULT_PROFILES_FILE',
-            EnvironmentVariable(
-                'FASTRTPS_DEFAULT_PROFILES_FILE',
-                default_value=os.path.join(config, 'fastdds-nav2.xml'))),
         DeclareLaunchArgument('map', default_value=os.path.join(share, 'map', 'my_map.yaml')),
         DeclareLaunchArgument('params', default_value=os.path.join(
             config, 'jdbot_diff_mppi_theta.yaml')),
-        DeclareLaunchArgument('localization', default_value='amcl', choices=['amcl', 'ofl']),
+        DeclareLaunchArgument('localization', default_value='ofl', choices=['ofl', 'amcl']),
+        DeclareLaunchArgument('use_composition', default_value='True', choices=['True', 'False']),
+        DeclareLaunchArgument('use_sim_time', default_value='false'),
+        DeclareLaunchArgument('autostart', default_value='true'),
+
+        # 优先使用 Web 或终端指定的 DDS 配置，独立启动时才回退到 K3 配置。
+        SetEnvironmentVariable(dds_profile, EnvironmentVariable(
+            dds_profile, default_value=os.path.join(config, 'fastdds-nav2.xml'))),
+        Node(condition=IfCondition(LaunchConfiguration('use_composition')),
+             package='rclcpp_components', executable='component_container_isolated',
+             name=container, parameters=[params, {'autostart': LaunchConfiguration('autostart')}],
+             remappings=[('/tf', 'tf'), ('/tf_static', 'tf_static')], output='screen'),
+
+        # 子启动文件继承同名参数。只替换 Humble 中固定使用 AMCL 的定位部分。
         IncludeLaunchDescription(
-            PythonLaunchDescriptionSource(os.path.join(nav2, 'bringup_launch.py')),
-            condition=LaunchConfigurationEquals('localization', 'amcl'),
-            launch_arguments={**common, 'map': map_file}.items()),
-        # Start only the map server from Nav2 localization. OFL owns map -> odom.
-        GroupAction(condition=LaunchConfigurationEquals('localization', 'ofl'), actions=[
-            Node(package='nav2_map_server', executable='map_server', name='map_server',
-                 parameters=[{'yaml_filename': map_file, 'use_sim_time': use_sim_time}],
-                 output='screen'),
-            Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
-                 name='lifecycle_manager_localization', output='screen',
-                 parameters=[{'autostart': autostart, 'use_sim_time': use_sim_time,
-                              'node_names': ['map_server']}]),
-            Node(package='jdbot_ofl', executable='ofl_localizer', output='screen',
-                 parameters=[{'use_sim_time': use_sim_time}],
-                 on_exit=Shutdown(reason='OFL localizer exited')),
-            IncludeLaunchDescription(
-                PythonLaunchDescriptionSource(os.path.join(nav2, 'navigation_launch.py')),
-                launch_arguments={**common, 'use_composition': 'False'}.items()),
-        ]),
+            PythonLaunchDescriptionSource(os.path.join(share, 'launch', 'localization_launch.py')),
+            launch_arguments=common.items()),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(os.path.join(nav2, 'launch', 'navigation_launch.py')),
+            launch_arguments=common.items()),
     ])

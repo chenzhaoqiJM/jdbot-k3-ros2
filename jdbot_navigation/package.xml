@@ -8,6 +8,12 @@
   <license>Apache-2.0</license>
 
   <exec_depend>jdbot_ofl</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>rclcpp_components</exec_depend>
+  <exec_depend>nav2_common</exec_depend>
+  <exec_depend>nav2_amcl</exec_depend>
+  <exec_depend>nav2_map_server</exec_depend>
+  <exec_depend>nav2_lifecycle_manager</exec_depend>
   <exec_depend>nav2_bringup</exec_depend>
   <exec_depend>jdbot_straight_planner</exec_depend>
   <exec_depend>nav2_theta_star_planner</exec_depend>

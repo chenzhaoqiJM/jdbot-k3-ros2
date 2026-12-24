@@ -67,6 +67,27 @@ amcl:
       z: 0.0
       yaw: 0.0
 
+# 仅 localization:=ofl 时生效。跟踪丢失时保留最后可信的地图坐标变换。
+ofl:
+  ros__parameters:
+    use_sim_time: false
+    global_frame_id: map
+    odom_frame_id: odom
+    base_frame_id: base_footprint
+    scan_topic: scan
+    map_topic: map
+    transform_tolerance: 0.4       # TF 前推时间，秒
+    match_resolution: 0.05        # 匹配栅格分辨率，米
+    max_range: 10.0               # 最大匹配距离，米
+    min_valid_points: 80
+    max_wall_miss_fraction: 0.45
+    min_score_ratio: 1.05
+    track_search_m: 0.55
+    track_angle_window_deg: 24
+    correction_gain: 0.35
+    enable_odom_fallback: true
+    recovery_confirm_frames: 2    # 推算后切回地图匹配所需的一致帧数
+
 bt_navigator:
   ros__parameters:
     use_sim_time: False

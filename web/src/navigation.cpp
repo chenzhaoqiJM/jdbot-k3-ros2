@@ -3,11 +3,14 @@
 #include "map_library.hpp"
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
+#include <array>
 #include <cmath>
+#include <future>
 #include <fstream>
 #include <geometry_msgs/msg/pose_with_covariance_stamped.hpp>
 #include <geometry_msgs/msg/twist.hpp>
 #include <nav2_msgs/action/navigate_to_pose.hpp>
+#include <nav2_msgs/srv/manage_lifecycle_nodes.hpp>
 #include <nav_msgs/msg/odometry.hpp>
 #include <nav_msgs/msg/path.hpp>
 #include <nlohmann/json.hpp>
@@ -38,6 +41,7 @@ struct Navigation::Impl {
   rclcpp::Subscription<std_msgs::msg::String>::SharedPtr oflState;
   rclcpp::Client<std_srvs::srv::Empty>::SharedPtr globalSearch;
   std::string method, tracking;
+  bool composition = true;
   Clock::time_point lastFix{};
   geometry_msgs::msg::Pose fix;
   bool aligned(const json& robot) const {
@@ -56,6 +60,48 @@ struct Navigation::Impl {
   rclcpp::Subscription<Odom>::SharedPtr odom;
   rclcpp::Subscription<Path>::SharedPtr plan;
   Process odometry, nav2;
+  using Manage = nav2_msgs::srv::ManageLifecycleNodes;
+  std::array<rclcpp::Client<Manage>::SharedPtr, 2> managers;
+  size_t stoppingManager = managers.size();
+  std::future<Manage::Response::SharedPtr> shutdownResult;
+  Clock::time_point shutdownDeadline{};
+
+  // The drive gate is already closed. Keep spinning Web callbacks while Nav2
+  // dismantles bonds, first for navigation and then for localization.
+  void progressShutdown() {
+    if (stoppingManager == managers.size()) return;
+    while (stoppingManager < managers.size() && nav2.active()) {
+      auto& manager = managers[stoppingManager];
+      try {
+        if (shutdownResult.valid()) {
+          if (shutdownResult.wait_for(0s) == std::future_status::ready) {
+            if (!shutdownResult.get()->success)
+              RCLCPP_WARN(node->get_logger(), "Shutdown failed: %s", manager->get_service_name());
+          } else {
+            if (Clock::now() < shutdownDeadline) return;
+            manager->prune_pending_requests();
+            RCLCPP_WARN(node->get_logger(), "Shutdown timeout: %s", manager->get_service_name());
+          }
+        } else if (manager->service_is_ready()) {
+          auto req = std::make_shared<Manage::Request>();
+          req->command = Manage::Request::SHUTDOWN;
+          shutdownResult = manager->async_send_request(req).future;
+          // The seven navigation servers need ~3 s on K3. Reserve the rest
+          // of the Web shutdown window for map_server and localization.
+          shutdownDeadline = Clock::now() + (stoppingManager == 0 ? 4500ms : 1500ms);
+          return;
+        }
+      } catch (const std::exception& ex) {
+        RCLCPP_WARN(node->get_logger(), "Lifecycle shutdown: %s", ex.what());
+      }
+      shutdownResult = {};
+      ++stoppingManager;
+    }
+    shutdownResult = {};
+    stoppingManager = managers.size();
+    nav2.stop();
+  }
+
   rclcpp::Publisher<Velocity>::SharedPtr drive;
   rclcpp::Subscription<Velocity>::SharedPtr navVelocity;
   Clock::time_point lastMotion{};
@@ -71,6 +117,8 @@ struct Navigation::Impl {
   json target = nullptr, distance = nullptr, route = json::array();
 
   explicit Impl(rclcpp::Node::SharedPtr n) : node(n) {
+    managers[0] = node->create_client<Manage>("/lifecycle_manager_navigation/manage_nodes");
+    managers[1] = node->create_client<Manage>("/lifecycle_manager_localization/manage_nodes");
     // Forward only while an accepted web goal owns the chassis. The smoother may
     // keep publishing for seconds after cancellation, including during teleop.
     drive = node->create_publisher<Velocity>("/cmd_vel", 1);
@@ -191,7 +239,7 @@ Navigation::Navigation(std::shared_ptr<rclcpp::Node> node) : impl(std::make_uniq
 Navigation::~Navigation() = default;
 
 std::string Navigation::select(const fs::path& dir, const std::string& key,
-                               const std::string& params, const std::string& method) {
+                               const std::string& params, const std::string& method, bool composition) {
   if (method != "amcl" && method != "ofl") return "不支持该定位方式";
   if (params != defaultParams && params != "jdbot_diff_mppi_smac.yaml" &&
       params != "jdbot_diff_dev.yaml" && params != "jdbot_diff_rpp.yaml")
@@ -209,6 +257,7 @@ std::string Navigation::select(const fs::path& dir, const std::string& key,
   if (file.empty()) return "地图不存在或图像文件无效";
   auto& n = *impl;
   n.method = method;
+  n.composition = composition;
   n.tracking = "searching";
   n.lastFix = {};
   n.poseStamp = n.node->now().nanoseconds();
@@ -244,7 +293,10 @@ std::string Navigation::resetOfl() {
 }
 bool Navigation::enabled() const { return !impl->key.empty(); }
 bool Navigation::hasServer() const { return enabled() && impl->nav2.active(); }
-bool Navigation::stopping() const { return impl->odometry.stopping() || impl->nav2.stopping(); }
+bool Navigation::stopping() const {
+  return impl->stoppingManager < impl->managers.size() || impl->odometry.stopping() ||
+         impl->nav2.stopping();
+}
 bool Navigation::busy() const { return !impl->owner.empty(); }
 
 bool Navigation::ready() const { return impl->ready && impl->hasOdom(); }
@@ -274,13 +326,19 @@ void Navigation::shutdown() {
   impl->canLocate = false;
   impl->params.clear();
   impl->ready = impl->localized = impl->waitingPose = false;
-  impl->nav2.stop();
   impl->odometry.stop();
+  if (impl->composition && impl->nav2.active() && !impl->nav2.stopping()) {
+    if (impl->stoppingManager == impl->managers.size()) impl->stoppingManager = 0;
+    impl->progressShutdown();
+  } else {
+    impl->nav2.stop();
+  }
 }
 
 std::string Navigation::tick(bool scan, bool chassis, bool grid, const json& robot) {
   auto& n = *impl;
   const bool endedOdom = n.odometry.poll(), endedNav = n.nav2.poll();
+  n.progressShutdown();
   if (!enabled()) return "";
   const auto now = Clock::now();
   if (endedOdom || endedNav) return "导航或里程计进程已退出，请检查日志";
@@ -296,7 +354,8 @@ std::string Navigation::tick(bool scan, bool chassis, bool grid, const json& rob
   if (scan && n.hasOdom() && !n.nav2.active()) {
     std::vector<std::string> args{"ros2", "launch", "jdbot_web", "web_nav.launch.xml",
                                   "map:=" + n.file, "params:=" + n.params.string()};
-    if (usesOfl()) args.emplace_back("localization:=ofl");
+    args.emplace_back("localization:=" + n.method);
+    args.emplace_back(n.composition ? "use_composition:=True" : "use_composition:=False");
     if (!n.nav2.start(std::move(args)))
       return "无法启动 Nav2";
     n.stage = now;
@@ -406,7 +465,7 @@ std::string Navigation::setPose(double x, double y, double yaw, const std::strin
 
 json Navigation::state() const {
   auto& n = *impl;
-  return {{"method", n.method}, {"canLocate", usesOfl() ? canLocate() : ready()},
+  return {{"use_composition", n.composition}, {"method", n.method}, {"canLocate", usesOfl() ? canLocate() : ready()},
           {"map", n.key},       {"odom", enabled() && n.hasOdom()},
           {"ready", n.ready},   {"localized", n.localized},
           {"status", n.status}, {"busy", busy()},

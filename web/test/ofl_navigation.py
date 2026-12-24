@@ -1,4 +1,5 @@
 """Exercise the Web binary, real OFL and Nav2 with synthetic scans and no drivers."""
+import argparse
 import json
 import math
 import os
@@ -14,7 +15,12 @@ from urllib.request import build_opener, ProxyHandler, Request
 import numpy as np
 import rclpy
 from ament_index_python.packages import get_package_prefix
+from composition_interfaces.srv import ListNodes
 from geometry_msgs.msg import TransformStamped, Twist
+from lifecycle_msgs.msg import State
+from lifecycle_msgs.srv import GetState
+from nav2_msgs.srv import ManageLifecycleNodes
+from rcl_interfaces.srv import GetParameters
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import LaserScan
 from std_srvs.srv import Trigger
@@ -23,7 +29,7 @@ from tf2_ros import TransformBroadcaster
 from auto_pose import fixture, raycast
 
 
-def run(tmp):
+def run(tmp, composed):
     profile = Path(__file__).resolve().parents[1] / 'fastdds-loopback.xml'
     assert profile.is_file()
     os.environ.update(ROS_DOMAIN_ID='144', ROS_LOCALHOST_ONLY='0', RMW_IMPLEMENTATION='rmw_fastrtps_cpp',
@@ -104,6 +110,49 @@ def run(tmp):
             raise AssertionError('Nav2 did not activate')
         node.destroy_client(state)
 
+    def call(service, name, req=None):
+        client = node.create_client(service, name)
+        try:
+            wait(lambda s: client.service_is_ready(), 6)
+            result = client.call_async(req if req is not None else service.Request())
+            wait(lambda s: result.done(), 10)
+            return result.result()
+        finally:
+            node.destroy_client(client)
+
+    def check_mode(s, method):
+        assert s['nav']['use_composition'] == composed
+        assert ('nav2_container' in node.get_node_names()) == composed
+        if composed:
+            nodes = call(ListNodes, '/nav2_container/_container/list_nodes').full_node_names
+            assert {'/map_server', '/' + method, '/controller_server', '/planner_server',
+                    '/lifecycle_manager_localization', '/bt_navigator'} <= set(nodes), nodes
+        # No controller may bypass the Web goal ownership and stop checks.
+        assert not node.get_publishers_info_by_topic('/cmd_vel')
+        guarded = node.get_publishers_info_by_topic('/jdbot_web/nav_cmd_vel')
+        assert {'behavior_server', 'velocity_smoother'} <= {p.node_name for p in guarded}
+        print('Execution mode PASS', method, 'composition', composed, flush=True)
+
+    def check_lifecycle():
+        def transition(command, expected):
+            req = ManageLifecycleNodes.Request(command=command)
+            assert call(ManageLifecycleNodes, '/lifecycle_manager_localization/manage_nodes', req).success
+            assert call(GetState, '/ofl/get_state').current_state.id == expected
+
+        assert call(GetState, '/ofl/get_state').current_state.id == State.PRIMARY_STATE_ACTIVE
+        request = GetParameters.Request(names=['enable_odom_fallback', 'correction_gain'])
+        values = call(GetParameters, '/ofl/get_parameters', request).values
+        assert values[0].bool_value and 0. < values[1].double_value <= 1.
+        transition(ManageLifecycleNodes.Request.PAUSE, State.PRIMARY_STATE_INACTIVE)
+        wait(lambda s: not s['nav']['localized'] and not s['nav']['canLocate'], 4)
+        transition(ManageLifecycleNodes.Request.RESUME, State.PRIMARY_STATE_ACTIVE)
+        wait(locked, 10)
+        transition(ManageLifecycleNodes.Request.RESET, State.PRIMARY_STATE_UNCONFIGURED)
+        wait(lambda s: not s['nav']['localized'] and not s['nav']['canLocate'], 4)
+        transition(ManageLifecycleNodes.Request.STARTUP, State.PRIMARY_STATE_ACTIVE)
+        wait(locked, 10)
+        print('OFL lifecycle pause, resume, reset and startup PASS', flush=True)
+
     def locked(s):
         return (s['nav']['ready'] and s['nav']['localized'] and s['pose'] and
                 not s['nav']['localization']['active'])
@@ -121,7 +170,7 @@ def run(tmp):
     proc = subprocess.Popen([binary, '--ros-args', '-r', '/cmd_vel:=/test_vel'], env=env)
     try:
         wait(lambda s: s['online'])
-        selection = dict(map='saved/room', localization='ofl')
+        selection = dict(map='saved/room', use_composition=composed)
         request('/nav/start', dict(selection, localization='unknown'), 409)
         request('/nav/start', selection)
         request('/nav/start', dict(selection, localization='amcl'), 409)
@@ -130,6 +179,10 @@ def run(tmp):
         assert s['nav']['localization']['phase'] == 'tracking'
         assert math.hypot(s['pose'][0]-.4, s['pose'][1]+.1) < .12, s['pose']
         assert abs(s['pose'][2]) > 3.
+        wait_active()
+        check_mode(s, 'ofl')
+        check_lifecycle()
+        s = wait(locked)
         print('OFL ready', s['pose'], flush=True)
         request('/nav/relocalize', dict(stamp=s['stamp'], rev=s['grid']['rev']))
         assert not request()['nav']['localized']
@@ -175,6 +228,7 @@ def run(tmp):
         mismatched = [8.] * 360
         scan.ranges = mismatched
         before = wait(lambda s: locked(s) and phase(s) == 'predicting', 2)
+
         def predicting(s):
             assert locked(s) and phase(s) == 'predicting', s['nav']
             return True
@@ -265,11 +319,12 @@ def run(tmp):
         print('OFL global fallback PASS', flush=True)
         request('/nav/stop', {})
         wait(lambda s: not s['stopping'] and 'ofl' not in node.get_node_names())
-        request('/nav/start', dict(map='saved/room'))
+        request('/nav/start', dict(selection, localization='amcl'))
         s = wait(locked, 55)
         assert s['nav']['method'] == 'amcl' and 'ofl' not in node.get_node_names()
         assert 'amcl' in node.get_node_names()
         wait_active()
+        check_mode(s, 'amcl')
         print('AMCL ready', s['pose'], flush=True)
         request('/nav/stop', {})
         wait(lambda s: not s['stopping'])
@@ -283,6 +338,9 @@ def run(tmp):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--standalone', action='store_true')
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        run(Path(folder))
+        run(Path(folder), not args.standalone)
     print('OFL and AMCL navigation PASS')

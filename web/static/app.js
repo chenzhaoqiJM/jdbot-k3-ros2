@@ -364,11 +364,12 @@ for (const select of [$('maps'), $('navParams'), $('navLocalization')]) {
   select.onfocus = () => halt();
   select.onchange = () => { select.blur(); update(); };
 }
+$('navComposition').onfocus = () => halt();
 $('navToggle').onclick = () => {
   clearPick();
   if (state.nav.map) action('/nav/stop');
   else action('/nav/start',{map:$('maps').value, params:$('navParams').value,
-                           localization:$('navLocalization').value});
+                           localization:$('navLocalization').value, use_composition:$('navComposition').checked});
 };
 $('relocalize').onclick = () => {
   if (!state.grid || busy || $('relocalize').disabled) return;
@@ -433,6 +434,8 @@ function updateNavigation(n,online) {
   $('refresh').disabled = $('maps').disabled;
   $('navParams').disabled = active || !!pending;
   $('navLocalization').disabled = active || !!pending;
+  $('navComposition').disabled = active || !!pending;
+  if (active) $('navComposition').checked = !!n.use_composition;
   if (active && n.method) $('navLocalization').value = n.method;
   if (active && n.params && $('navParams').value !== n.params) $('navParams').value = n.params;
   say('navAlgorithms', $('navParams').selectedOptions[0]?.title || '');
