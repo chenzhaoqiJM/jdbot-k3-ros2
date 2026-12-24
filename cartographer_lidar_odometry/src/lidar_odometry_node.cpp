@@ -2,8 +2,10 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -11,6 +13,7 @@
 
 #include "cartographer/common/time.h"
 #include "cartographer/mapping/internal/2d/local_trajectory_builder_2d.h"
+#include "cartographer/sensor/odometry_data.h"
 #include "cartographer/sensor/point_cloud.h"
 #include "cartographer/sensor/timed_point_cloud_data.h"
 #include "cartographer_ros/node_options.h"
@@ -146,13 +149,30 @@ class LidarOdometryNode final : public rclcpp::Node {
             .trajectory_builder_2d_options()
             .use_imu_data()) {
       throw std::invalid_argument(
-          "this node is LiDAR-only; set TRAJECTORY_BUILDER_2D.use_imu_data=false");
+          "this node does not use IMU; set TRAJECTORY_BUILDER_2D.use_imu_data=false");
     }
     if (trajectory_options_.num_laser_scans != 1) {
       throw std::invalid_argument("this node requires exactly one LaserScan");
     }
 
     child_frame_ = trajectory_options_.published_frame;
+    const bool use_wheels =
+        declare_parameter<bool>("use_odometry", trajectory_options_.use_odometry);
+    const auto wheel_topic =
+        declare_parameter<std::string>("wheel_odom_topic", "/odom_base");
+    wheel_timeout_ = declare_parameter<double>("wheel_odom_timeout", 0.2);
+    if (use_wheels) {
+      if (!std::isfinite(wheel_timeout_) || wheel_timeout_ <= 0.) {
+        throw std::invalid_argument("wheel_odom_timeout must be finite and > 0");
+      }
+      const auto topics = get_node_topics_interface();
+      if (topics->resolve_topic_name(wheel_topic) == topics->resolve_topic_name(odom_topic)) {
+        throw std::invalid_argument("Wheel input must not subscribe to the odometry output");
+      }
+      wheel_subscription_ = create_subscription<nav_msgs::msg::Odometry>(
+          wheel_topic, rclcpp::SensorDataQoS().keep_last(32),
+          std::bind(&LidarOdometryNode::HandleWheel, this, std::placeholders::_1));
+    }
     const auto& local_options = trajectory_options_.trajectory_builder_options
                                     .trajectory_builder_2d_options();
     local_trajectory_builder_ = std::make_unique<LocalTrajectoryBuilder2D>(
@@ -175,12 +195,66 @@ class LidarOdometryNode final : public rclcpp::Node {
         std::bind(&LidarOdometryNode::HandleScan, this, std::placeholders::_1));
 
     RCLCPP_INFO(get_logger(),
-                "LiDAR-only Cartographer front end: %s -> %s, %s -> %s",
-                scan_topic.c_str(), odom_topic.c_str(), odom_frame_.c_str(),
-                child_frame_.c_str());
+                "Cartographer front end: scan=%s wheels=%s output=%s TF=%s -> %s",
+                scan_topic.c_str(), use_wheels ? wheel_topic.c_str() : "disabled",
+                odom_topic.c_str(), odom_frame_.c_str(), child_frame_.c_str());
   }
 
  private:
+  void HandleWheel(const nav_msgs::msg::Odometry::ConstSharedPtr msg) {
+    // 底盘已在跟踪坐标系原点计算轮式位姿。只接收该坐标系的有限、递增数据。
+    const auto& p = msg->pose.pose;
+    Eigen::Quaterniond q(p.orientation.w, p.orientation.x, p.orientation.y, p.orientation.z);
+    if (msg->header.frame_id != trajectory_options_.odom_frame ||
+        msg->child_frame_id != trajectory_options_.tracking_frame ||
+        msg->header.stamp.sec < 0 || msg->header.stamp.nanosec >= 1000000000U ||
+        !std::isfinite(p.position.x) || !std::isfinite(p.position.y) ||
+        !(std::abs(q.squaredNorm() - 1.) < 0.01)) {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "Invalid wheel pose or frame");
+      return;
+    }
+    const auto time = FromRosTime(rclcpp::Time(msg->header.stamp));
+    if (cartographer::common::ToSeconds(time - FromRosTime(now())) > wheel_timeout_ ||
+        (have_last_subdivision_time_ && time <= last_subdivision_time_) ||
+        (!wheels_.empty() && time <= wheels_.back().time)) return;
+    if (wheels_.size() >= 128) wheels_.pop_front();
+    wheels_.push_back({time, Rigid3d(Eigen::Vector3d(p.position.x, p.position.y, 0.),
+                                     q.normalized())});
+  }
+
+  void FeedWheels(const cartographer::common::Time scan_time) {
+    // Cartographer 要求轮式数据不早于上次匹配，且不能把未来轮速用于当前扫描。
+    // 第一次成功匹配前没有运动预测器。后续每帧仅消费到扫描末时刻。
+    const auto cutoff = scan_time - cartographer::common::FromSeconds(wheel_timeout_);
+    // 雷达长时间中断后，不能用刚收到的轮速外推整个空窗期。
+    const bool scan_gap = have_previous_pose_ &&
+        cartographer::common::ToSeconds(scan_time - previous_time_) > max_sample_interval_;
+    while (!wheels_.empty() && wheels_.front().time <= scan_time &&
+           (!have_previous_pose_ || scan_gap || wheels_.front().time <= previous_time_ ||
+            wheels_.front().time < cutoff)) {
+      wheels_.pop_front();
+    }
+    const auto next = wheels_.empty() ? scan_time : std::min(scan_time, wheels_.front().time);
+    if (last_wheel_ && (scan_gap ||
+        cartographer::common::ToSeconds(next - *last_wheel_) > wheel_timeout_)) {
+      local_trajectory_builder_->ResetOdometryPrediction(previous_time_, previous_pose_);
+      last_wheel_.reset();
+      wheel_active_ = false;
+      RCLCPP_WARN(get_logger(), "%s, using LiDAR prediction",
+                  scan_gap ? "Scan matching interrupted" : "Wheel odometry timed out");
+    }
+    while (!wheels_.empty() && wheels_.front().time <= scan_time) {
+      const auto sample = wheels_.front();
+      wheels_.pop_front();
+      local_trajectory_builder_->AddOdometryData(sample);
+      if (last_wheel_ && !wheel_active_) {
+        wheel_active_ = true;
+        RCLCPP_INFO(get_logger(), "Cartographer wheel prediction active");
+      }
+      last_wheel_ = sample.time;
+    }
+  }
+
   void HandleScan(const sensor_msgs::msg::LaserScan::ConstSharedPtr msg) {
     cartographer::sensor::PointCloudWithIntensities points;
     cartographer::common::Time scan_end_time;
@@ -237,6 +311,7 @@ class LidarOdometryNode final : public rclcpp::Node {
 
       const auto transformed_ranges = cartographer::sensor::TransformTimedPointCloud(
           ranges, sensor_to_tracking->cast<float>());
+      if (wheel_subscription_) FeedWheels(subdivision_time);
       auto result = local_trajectory_builder_->AddRangeData(
           "scan", cartographer::sensor::TimedPointCloudData{
                       subdivision_time,
@@ -338,6 +413,11 @@ class LidarOdometryNode final : public rclcpp::Node {
   std::unique_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
   rclcpp::Subscription<sensor_msgs::msg::LaserScan>::SharedPtr scan_subscription_;
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_publisher_;
+  rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr wheel_subscription_;
+  std::deque<cartographer::sensor::OdometryData> wheels_;
+  std::optional<cartographer::common::Time> last_wheel_;
+  bool wheel_active_ = false;
+  double wheel_timeout_ = 0.2;
 
   std::string odom_frame_;
   std::string child_frame_;

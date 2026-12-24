@@ -315,7 +315,16 @@ void LocalTrajectoryBuilder2D::AddOdometryData(
   extrapolator_->AddOdometryData(odometry_data);
 }
 
-void LocalTrajectoryBuilder2D::InitializeExtrapolator(const common::Time time) {
+// K3: PoseExtrapolator retains its last two odometry samples indefinitely.
+// Restart only its motion prediction at the last scan-matched pose on a gap.
+void LocalTrajectoryBuilder2D::ResetOdometryPrediction(
+    const common::Time time, const transform::Rigid3d& pose) {
+  extrapolator_.reset();
+  InitializeExtrapolator(time, pose);
+}
+
+void LocalTrajectoryBuilder2D::InitializeExtrapolator(
+    const common::Time time, const transform::Rigid3d& pose) {
   if (extrapolator_ != nullptr) {
     return;
   }
@@ -328,7 +337,7 @@ void LocalTrajectoryBuilder2D::InitializeExtrapolator(const common::Time time) {
       options_.pose_extrapolator_options()
           .constant_velocity()
           .imu_gravity_time_constant());
-  extrapolator_->AddPose(time, transform::Rigid3d::Identity());
+  extrapolator_->AddPose(time, pose);
 }
 
 void LocalTrajectoryBuilder2D::RegisterMetrics(

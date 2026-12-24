@@ -15,8 +15,10 @@ class Navigation {
   explicit Navigation(std::shared_ptr<rclcpp::Node> node);
   ~Navigation();
   static constexpr const char* defaultParams = "jdbot_diff_mppi_theta.yaml";
+  static constexpr const char* defaultOdomMode = "fused";
   std::string select(const std::filesystem::path& dir, const std::string& key,
-                     const std::string& params, const std::string& method, bool composition);
+                     const std::string& params, const std::string& method, bool composition,
+                     const std::string& odomMode);
   bool usesPrism() const;
   bool selfLocalizing() const;
   bool canLocate() const;

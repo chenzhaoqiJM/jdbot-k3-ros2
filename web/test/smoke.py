@@ -249,8 +249,10 @@ def test_web():
             request("/nav/start", selection, 409)
             request("/nav/goal", {}, 409)
             request("/save", {"name": "nav_map"}, 409)
-            wait_for(lambda: "launch cartographer_lidar_odometry lidar_odometry.launch.py"
-                     in log.read_text())
+            odom_command = "launch cartographer_lidar_odometry lidar_odometry.launch.py use_odometry:="
+            assert request("/state")["nav"]["odom_mode"] == "fused"
+            assert request("/state")["nav"]["use_wheel_odom"]
+            wait_for(lambda: odom_command + "true" in log.read_text().splitlines())
             assert "web_nav.launch.xml" not in log.read_text()
             sample = Odometry(child_frame_id="base_footprint")
             sample.header.frame_id = "odom"
@@ -269,10 +271,27 @@ def test_web():
             assert not request("/state")["nav"]["map"]
             assert not request("/state")["nav"]["params"]
             request("/nav/start", dict(selection, localization="prism_loc"), 409)
+            request("/nav/start", dict(selection, odom_mode="unknown"), 409)
             assert not request("/state")["nav"]["map"]
+            before = len(log.read_text().splitlines())
+            request("/nav/start", dict(selection, odom_mode="cartographer"))
+            nav = request("/state")["nav"]
+            assert nav["odom_mode"] == "cartographer" and not nav["use_wheel_odom"]
+            wait_for(lambda: command + theta + " localization:=ofl use_composition:=True"
+                     in log.read_text().splitlines()[before:])
+            launched = log.read_text().splitlines()[before:]
+            assert launched.count("launch jdbot_slam cartographer_odom.launch.py") == 1
+            assert not any("lidar_odometry.launch.py" in line for line in launched)
+            request("/nav/stop", {})
+            wait_for(lambda: not request("/state")["stopping"])
             for params, method in ((smac, "ofl"), (dev, "ofl_prism"), (rpp, "amcl")):
                 request("/nav/start", dict(selection, params=params, localization=method,
-                                           use_composition=False))
+                                           use_composition=False,
+                                           **({"use_wheel_odom": False} if method == "ofl"
+                                              else {"odom_mode": "lidar"})))
+                assert request("/state")["nav"]["odom_mode"] == "lidar"
+                assert not request("/state")["nav"]["use_wheel_odom"]
+                wait_for(lambda: odom_command + "false" in log.read_text().splitlines())
                 assert request("/state")["nav"]["params"] == params
                 assert request("/state")["nav"]["method"] == method
                 wait_for(lambda: command + params + f" localization:={method} use_composition:=False"

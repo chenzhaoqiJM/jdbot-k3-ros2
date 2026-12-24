@@ -263,13 +263,14 @@ class Robot {
   static constexpr const char* defaultLocalization = "ofl";
 
   Reply begin(const std::string& key = "", const std::string& params = "",
-              const std::string& method = defaultLocalization, bool composition = true) {
+              const std::string& method = defaultLocalization, bool composition = true,
+              const std::string& odomMode = Navigation::defaultOdomMode) {
     if (mapping || nav.enabled() || nav.stopping() || lidar.active() || slam.active() ||
         saver.active())
       return error("请先停止当前的建图或导航任务");
     if (!online()) return error("底盘未就绪，请检查 /odom_base 和 /cmd_vel");
     if (!key.empty()) {
-      auto reason = nav.select(maps, key, params, method, composition);
+      auto reason = nav.select(maps, key, params, method, composition, odomMode);
       if (!reason.empty()) return error(reason);
     }
     brake();
@@ -487,9 +488,13 @@ class Robot {
       if (path == "/nav/start") {
         const auto key = message.at("map").get<std::string>();
         if (key.empty()) return error("请选择地图");
+        // 旧版网页用布尔开关选择轮式辅助或纯激光。
+        const std::string odomMode = message.contains("odom_mode")
+            ? message.at("odom_mode").get<std::string>()
+            : (message.value("use_wheel_odom", true) ? Navigation::defaultOdomMode : "lidar");
         return begin(key, message.value("params", Navigation::defaultParams),
                      message.value("localization", std::string(defaultLocalization)),
-                     message.value("use_composition", true));
+                     message.value("use_composition", true), odomMode);
       }
       if (path == "/nav/relocalize") {
         const auto stamp = message.at("stamp").get<int64_t>();

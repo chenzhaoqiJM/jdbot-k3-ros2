@@ -90,6 +90,8 @@ ros2 launch jdbot_base_bringup start_ydlidar.launch.py
 
 ### 启动里程计
 
+默认使用 Cartographer 原生轮式预测和激光扫描匹配。底盘提供 `/odom_base`，此节点发布 `/odom` 和 `odom → base_footprint`。如需对比纯激光，在下方命令末尾加 `use_odometry:=false`。详见[里程计说明](cartographer_lidar_odometry/README.md)。
+
 ```bash
 ros2 launch cartographer_lidar_odometry lidar_odometry.launch.py
 ```

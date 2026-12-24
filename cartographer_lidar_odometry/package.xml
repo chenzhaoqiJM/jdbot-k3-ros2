@@ -2,7 +2,7 @@
 <package format="3">
   <name>cartographer_lidar_odometry</name>
   <version>0.1.0</version>
-  <description>Pure 2D LiDAR odometry using Cartographer's local trajectory builder only.</description>
+  <description>Cartographer 2D local SLAM with optional wheel odometry prediction.</description>
   <maintainer email="zhaoqi.chen@spacemit.com">chenzhaoqi</maintainer>
   <license>Apache-2.0</license>
 

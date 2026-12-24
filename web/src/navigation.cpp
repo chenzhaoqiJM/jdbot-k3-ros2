@@ -42,6 +42,7 @@ struct Navigation::Impl {
   rclcpp::Client<std_srvs::srv::Empty>::SharedPtr globalSearch;
   std::string method, tracking;
   bool composition = true;
+  std::string odomMode = defaultOdomMode;
   Clock::time_point lastFix{};
   geometry_msgs::msg::Pose fix;
   bool aligned(const json& robot) const {
@@ -292,7 +293,10 @@ Navigation::Navigation(std::shared_ptr<rclcpp::Node> node) : impl(std::make_uniq
 Navigation::~Navigation() = default;
 
 std::string Navigation::select(const fs::path& dir, const std::string& key,
-                               const std::string& params, const std::string& method, bool composition) {
+                               const std::string& params, const std::string& method, bool composition,
+                               const std::string& odomMode) {
+  if (odomMode != "fused" && odomMode != "lidar" && odomMode != "cartographer")
+    return "不支持该里程计模式";
   if (method != "amcl" && method != "ofl" && method != "ofl_prism") return "不支持该定位方式";
   if (method == "ofl_prism") {
     try {
@@ -319,6 +323,7 @@ std::string Navigation::select(const fs::path& dir, const std::string& key,
   n.stopReason.clear();
   n.method = method;
   n.composition = composition;
+  n.odomMode = odomMode;
   n.tracking = "searching";
   n.lastFix = {};
   n.poseStamp = n.node->now().nanoseconds();
@@ -416,9 +421,14 @@ std::string Navigation::tick(bool scan, bool chassis, bool grid, const json& rob
   if (endedNav) return "Nav2 进程已退出";
   if (!chassis) return "底盘连接中断，已停止导航";
   if (scan && !n.odometry.active()) {
-    if (!n.odometry.start(
-            {"ros2", "launch", "cartographer_lidar_odometry", "lidar_odometry.launch.py"}))
-      return "无法启动激光里程计";
+    // 两个启动文件都提供 /odom 和里程计 TF，只允许启动其中一个。
+    std::vector<std::string> args;
+    if (n.odomMode == "cartographer")
+      args = {"ros2", "launch", "jdbot_slam", "cartographer_odom.launch.py"};
+    else
+      args = {"ros2", "launch", "cartographer_lidar_odometry", "lidar_odometry.launch.py",
+              n.odomMode == "fused" ? "use_odometry:=true" : "use_odometry:=false"};
+    if (!n.odometry.start(std::move(args))) return "无法启动激光里程计";
     n.stage = now;
   }
   if (n.odometry.active() && now - std::max(n.stage, n.lastOdom) > 35s)
@@ -551,7 +561,9 @@ std::string Navigation::setPose(double x, double y, double yaw, const std::strin
 
 json Navigation::state() const {
   auto& n = *impl;
-  return {{"use_composition", n.composition}, {"method", n.method}, {"canLocate", selfLocalizing() ? canLocate() : ready()},
+  return {{"use_composition", n.composition}, {"odom_mode", n.odomMode},
+          {"use_wheel_odom", n.odomMode == "fused"},
+          {"method", n.method}, {"canLocate", selfLocalizing() ? canLocate() : ready()},
           {"map", n.key},       {"odom", enabled() && n.hasOdom()},
           {"ready", n.ready},   {"localized", n.localized},
           {"status", n.status}, {"busy", busy()}, {"stop_reason", n.stopReason},

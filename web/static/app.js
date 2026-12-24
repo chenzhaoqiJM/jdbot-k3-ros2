@@ -477,7 +477,7 @@ async function refreshMaps(preferred) {
 $('refresh').onclick = () => refreshMaps();
 $('mappingTab').onclick = () => { navTab = false; update(); };
 $('navTab').onclick = () => { navTab = true; update(); refreshMaps(); };
-for (const select of [$('maps'), $('navParams'), $('navLocalization')]) {
+for (const select of [$('maps'), $('navParams'), $('navLocalization'), $('navOdom')]) {
   select.onfocus = () => halt();
   select.onchange = () => { select.blur(); update(); };
 }
@@ -488,7 +488,8 @@ $('navToggle').onclick = () => {
     rememberGoal('');
     action('/nav/stop');
   } else action('/nav/start',{map:$('maps').value, params:$('navParams').value,
-                           localization:$('navLocalization').value, use_composition:$('navComposition').checked});
+                           localization:$('navLocalization').value, use_composition:$('navComposition').checked,
+                           odom_mode:$('navOdom').value});
 };
 $('relocalize').onclick = () => {
   if (!state.grid || busy || $('relocalize').disabled) return;
@@ -547,6 +548,8 @@ function updateNavigation(n,online) {
   $('refresh').disabled = $('maps').disabled;
   $('navParams').disabled = active || !!pending;
   $('navLocalization').disabled = active || !!pending;
+  $('navOdom').disabled = active || !!pending;
+  if (active) $('navOdom').value = n.odom_mode;
   $('navComposition').disabled = active || !!pending;
   if (active) $('navComposition').checked = !!n.use_composition;
   if (active && n.method) $('navLocalization').value = n.method;

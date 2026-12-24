@@ -53,6 +53,8 @@ class LocalTrajectoryBuilder2D {
       const sensor::TimedPointCloudData& range_data);
   void AddImuData(const sensor::ImuData& imu_data);
   void AddOdometryData(const sensor::OdometryData& odometry_data);
+  // K3: discard stale wheel velocities without clearing submaps or changing odom origin.
+  void ResetOdometryPrediction(common::Time time, const transform::Rigid3d& pose);
   static void RegisterMetrics(metrics::FamilyFactory* family_factory);
 
  private:
@@ -71,7 +73,8 @@ class LocalTrajectoryBuilder2D {
   std::unique_ptr<transform::Rigid2d> ScanMatch(
       common::Time time, const transform::Rigid2d& pose_prediction,
       const sensor::PointCloud& filtered_gravity_aligned_point_cloud);
-  void InitializeExtrapolator(common::Time time);
+  void InitializeExtrapolator(
+      common::Time time, const transform::Rigid3d& pose = transform::Rigid3d::Identity());
 
   const proto::LocalTrajectoryBuilderOptions2D options_;
   ActiveSubmaps2D active_submaps_;

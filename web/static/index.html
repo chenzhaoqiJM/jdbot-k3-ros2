@@ -84,6 +84,12 @@
           <option value="amcl">AMCL · OFL 初始定位</option>
           <option value="ofl_prism">OFL 全图初始化 + PRISM-Loc 持续跟踪</option>
         </select>
+        <label for="navOdom">里程计模式</label>
+        <select id="navOdom" disabled>
+          <option value="fused" selected>轮式 + 激光融合（默认）</option>
+          <option value="lidar">纯激光 · Cartographer 前端</option>
+          <option value="cartographer">Cartographer ROS · 纯激光 TF 转里程计</option>
+        </select>
         <label class="composition"><input type="checkbox" id="navComposition" checked disabled>Nav2 组件模式</label>
         <button class="primary" id="navToggle" disabled>启动导航</button>
         <div id="navTools" hidden>

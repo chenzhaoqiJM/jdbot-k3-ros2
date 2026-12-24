@@ -111,6 +111,7 @@ systemctl is-enabled jdbot-web@k3car.service
    - **OFL · 全图定位与持续跟踪（默认）**。由 `jdbot_ofl` 搜索初始位置、持续匹配激光并发布 `map → odom`，不启动 AMCL。
    - **AMCL · OFL 初始定位**。Web 用 OFL 搜索初始位置，之后由 AMCL 持续定位并发布 `map → odom`。
    - **OFL 全图初始化 + PRISM-Loc 持续跟踪**。OFL 负责初始定位和重新定位，PRISM-Loc 接手后独自发布 `map → odom`。
+   - **里程计模式**。默认使用轮式 + 激光融合。可切换到纯激光前端或 Cartographer ROS 的 TF 转里程计模式。三种模式都可以搭配任一定位方式，切换前请先停止导航服务。
    - **Nav2 组件模式（默认勾选）**。地图服务、选中的 OFL 或 AMCL 节点、生命周期管理器和导航节点加载到同一个 `nav2_container`。取消勾选则分进程启动。两个模式下底盘、雷达、激光里程计和 Web 仍独立运行。要更换模式，请先停止导航。
 3. 保持小车静止，查看「小车定位」面板。看到「自动定位成功」、「OFL 跟踪中」或「PRISM-Loc 跟踪中」后，请核对蓝色箭头的位置、朝向和橙色激光点是否贴合地图墙线。定位不会下发导航目标。
    - 选取目标点时，定位按钮会暂时禁用。手动定位时，目标点按钮会暂时禁用。点击「取消选点」即可切换操作。
@@ -131,9 +132,21 @@ grep '导航任务终止' ~/jdbot_ws/jdbot_web.log | tail -n 30
 
 ### 自动定位的实现与限制
 
-Web 收到雷达扫描后运行 `ros2 launch cartographer_lidar_odometry lidar_odometry.launch.py`。收到有效的 `/odom` 后，`web_nav.launch.xml` 将地图、参数文件、定位方式和组件模式传给 `jdbot_navigation/lidar_nav2.launch.py`。轮式底盘使用 `/odom_base`，不发布里程计 TF。激光里程计发布 `odom → base_footprint`。OFL 和 AMCL 共用 [OFL 匹配库](../jdbot_ofl/third_party/ofl/README.md)。
+Web 收到雷达扫描后只启动选中的里程计。底盘发布 `/odom_base`，不发布里程计 TF。收到有效的 `/odom` 后，`web_nav.launch.xml` 将地图、参数文件、定位方式和组件模式传给 `jdbot_navigation/lidar_nav2.launch.py`。OFL 和 AMCL 共用 [OFL 匹配库](../jdbot_ofl/third_party/ofl/README.md)。
+
+| 里程计模式 | `odom_mode` | 启动方式 |
+| --- | --- | --- |
+| 轮式 + 激光融合（默认） | `fused` | `cartographer_lidar_odometry lidar_odometry.launch.py use_odometry:=true`，轮式预测与激光匹配 |
+| 纯激光 · Cartographer 前端 | `lidar` | 同一前端，设置 `use_odometry:=false` |
+| Cartographer ROS · 纯激光 TF 转里程计 | `cartographer` | [jdbot_slam cartographer_odom.launch.py](../jdbot_slam/launch/cartographer_odom.launch.py)，使用 `provider_odom.lua`，由 `tf_to_odom_node` 将 `odom → odom_inter → base_footprint` 转为 `/odom`，不融合轮速或 IMU |
 
 `POST /nav/start` 的 `localization` 字段接受 `ofl`（省略时的默认值）、`amcl` 或 `ofl_prism`，`use_composition` 接受布尔值，默认 `true`。例如 `{"map":"saved/my_map","localization":"amcl","use_composition":false}`。`GET /state` 返回 `nav.method`、`nav.use_composition`、`nav.localization.phase` 和 `nav.localized`。导航运行期间不能切换定位方式。
+
+`POST /nav/start` 通过 `odom_mode` 选择里程计，`GET /state` 返回 `nav.odom_mode`。旧客户端省略此字段时，使用 `use_wheel_odom` 选择融合（默认 `true`）或纯激光前端（`false`）。融合模式下，轮式消息超时 0.2 秒时，里程计会切回激光预测，恢复后自动重新使用轮式数据。Web 仍独立检查底盘连接，失联后会停止导航。查看[里程计说明](../cartographer_lidar_odometry/README.md)或在车端检查实际切换日志。
+
+```bash
+grep -aE 'Cartographer front end|Cartographer wheel prediction active|Wheel odometry timed out|Scan matching interrupted' ~/jdbot_ws/jdbot_web.log | tail -n 20
+```
 
 **OFL 参数和生命周期**
 
@@ -219,10 +232,10 @@ ros2 launch jdbot_navigation lidar_nav2.launch.py map:="$HOME/jdbot_ws/maps/room
 
 ## 更新与编译
 
-电脑端在 K3 仓库根目录执行，先确认车端对应源码无未保存的修改。同步 Web、OFL、PRISM-Loc、直线规划插件和导航参数，保留车端已有的地图。
+电脑端在 K3 仓库根目录执行，先确认车端对应源码无未保存的修改。同步 Web、里程计、OFL、PRISM-Loc、直线规划插件和导航参数，保留车端已有的地图。
 
 ```bash
-rsync -aR web third_party/prism_loc jdbot_ofl jdbot_straight_planner jdbot_navigation/package.xml \
+rsync -aR web cartographer_lidar_odometry third_party/prism_loc jdbot_ofl jdbot_straight_planner jdbot_navigation/package.xml \
   jdbot_navigation/config/{fastdds-nav2.xml,prism_loc.yaml} jdbot_navigation/launch/{lidar_nav2.launch,localization_launch}.py \
   jdbot_navigation/config/jdbot_diff_{dev,rpp,mppi_theta,mppi_smac}.yaml \
   k3car@10.0.91.87:jdbot_ws/jdbot-k3-ros2/
@@ -234,7 +247,7 @@ rsync -aR web third_party/prism_loc jdbot_ofl jdbot_straight_planner jdbot_navig
 cd ~/jdbot_ws
 ./jdbot-k3-ros2/web/service.sh stop
 source /opt/ros/humble/setup.bash
-colcon build --packages-select prism_loc_core prism_loc jdbot_ofl jdbot_straight_planner jdbot_navigation jdbot_web --cmake-args -DCMAKE_BUILD_TYPE=Release
+colcon build --packages-select cartographer_lidar_odometry prism_loc_core prism_loc jdbot_ofl jdbot_straight_planner jdbot_navigation jdbot_web --cmake-args -DCMAKE_BUILD_TYPE=Release
 ./jdbot-k3-ros2/web/service.sh start
 ```
 
