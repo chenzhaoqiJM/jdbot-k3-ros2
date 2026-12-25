@@ -59,6 +59,11 @@
         <button id="navTab" aria-pressed="false">导航控制台</button>
       </div>
       <div id="mappingPanel">
+      <label for="mappingMode">建图模式</label>
+      <select id="mappingMode" disabled>
+        <option value="lidar" selected>纯激光（默认）</option>
+        <option value="fused">激光 + 轮式里程计融合</option>
+      </select>
       <button id="toggle" class="primary" disabled>开始建图</button>
       <label for="name">地图名称</label>
       <form><input id="name" maxlength="48" autocomplete="off" required><button id="save" disabled>保存地图</button></form>

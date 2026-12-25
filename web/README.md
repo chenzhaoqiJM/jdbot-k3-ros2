@@ -37,7 +37,10 @@ ssh k3car@10.0.91.87 'tail -n 50 ~/jdbot_ws/jdbot_web.log'
    | 角速度 | 0.50 rad/s | 0.05–1.50 rad/s | 0.05 rad/s |
 
 2. 松键、空格、Esc、红色方块或页面失焦会立即请求停车。手动遥控时，服务端连续 380 ms 没有收到有效指令就发布零速度，底盘另有独立的 400 ms 超时。页面超过 500 ms 未更新状态会停止遥控。服务端拒绝超过 600 ms 的状态时间戳，并限制指令最迟在该时间戳后 650 ms 失效。网页没有避障和硬件急停能力。编辑地图名称时方向键用于移动光标，点击输入框以外的位置恢复遥控。
-3. 点击「开始建图」，服务启动 `start_ydlidar.launch.py`，收到 `/scan` 后运行 `ros2 launch jdbot_slam cartographer.launch.py`。等待首帧 `/map`，地图会叠加 TF 位姿、实时扫描点和当前页面记录的轨迹。可滚轮缩放、拖拽或点击适应地图。刷新页面会重置轨迹和视角，建图进程继续运行。
+3. 在「激光建图」中选择建图模式，点击「开始建图」。服务启动 `start_ydlidar.launch.py`，收到 `/scan` 后按所选模式启动 Cartographer。
+   - **纯激光（默认）** 使用 `cartographer.launch.py`。旧客户端调用 `POST /start` 时省略 `mapping_mode` 等同于传入 `"lidar"`。
+   - **激光 + 轮式里程计融合** 对应 `{"mapping_mode":"fused"}`。新入口 `ros2 launch jdbot_slam cartographer_wheel_odom.launch.py` 复用原建图流程，启用 `use_odometry`，从 `/odom_base` 接收底盘里程计。单独启动时可用 `odom_topic:=/其他话题` 覆盖。底盘保持 `publish_tf:=false`，由 Cartographer 发布 `map → odom → base_footprint`。融合建图需要持续收到轮式里程计。
+   - 等待首帧 `/map`，地图会叠加 TF 位姿、实时扫描点和当前页面记录的轨迹。可滚轮缩放、拖拽或点击适应地图。刷新页面会重置轨迹和视角，建图进程继续运行。切换模式前先保存地图并停止建图。建图模式与导航的里程计模式独立。
 4. **先保存，再停止建图**。地图名可用英文字母、数字、下划线和短横线，最长 48 字符，首字符不能是短横线。同名文件不会被覆盖。点击「保存地图」，等页面显示本次保存的 YAML 路径。Nav2 同时在远端 `~/jdbot_ws/maps/` 写入同名 PGM。保存后仍可继续建图。
 5. 「停止建图」会停车并关闭 Cartographer 和雷达，保留底盘和最后一帧预览。再次开始会建立一张新地图。关掉浏览器不会关闭服务。结束使用后在电脑执行以下命令关闭全部由服务启动的节点。
 
@@ -232,10 +235,10 @@ ros2 launch jdbot_navigation lidar_nav2.launch.py map:="$HOME/jdbot_ws/maps/room
 
 ## 更新与编译
 
-电脑端在 K3 仓库根目录执行，先确认车端对应源码无未保存的修改。同步 Web、里程计、OFL、PRISM-Loc、直线规划插件和导航参数，保留车端已有的地图。
+电脑端在 K3 仓库根目录执行，先确认车端对应源码无未保存的修改。同步 Web、建图、里程计、OFL、PRISM-Loc、直线规划插件和导航参数，保留车端已有的地图。
 
 ```bash
-rsync -aR web cartographer_lidar_odometry third_party/prism_loc jdbot_ofl jdbot_straight_planner jdbot_navigation/package.xml \
+rsync -aR web jdbot_slam cartographer_lidar_odometry third_party/prism_loc jdbot_ofl jdbot_straight_planner jdbot_navigation/package.xml \
   jdbot_navigation/config/{fastdds-nav2.xml,prism_loc.yaml} jdbot_navigation/launch/{lidar_nav2.launch,localization_launch}.py \
   jdbot_navigation/config/jdbot_diff_{dev,rpp,mppi_theta,mppi_smac}.yaml \
   k3car@10.0.91.87:jdbot_ws/jdbot-k3-ros2/
@@ -247,7 +250,7 @@ rsync -aR web cartographer_lidar_odometry third_party/prism_loc jdbot_ofl jdbot_
 cd ~/jdbot_ws
 ./jdbot-k3-ros2/web/service.sh stop
 source /opt/ros/humble/setup.bash
-colcon build --packages-select cartographer_lidar_odometry prism_loc_core prism_loc jdbot_ofl jdbot_straight_planner jdbot_navigation jdbot_web --cmake-args -DCMAKE_BUILD_TYPE=Release
+colcon build --packages-select jdbot_slam cartographer_lidar_odometry prism_loc_core prism_loc jdbot_ofl jdbot_straight_planner jdbot_navigation jdbot_web --cmake-args -DCMAKE_BUILD_TYPE=Release
 ./jdbot-k3-ros2/web/service.sh start
 ```
 

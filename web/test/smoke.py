@@ -211,7 +211,10 @@ def test_web():
             assert not request("/state")["nav"]["map"]
             assert "start_ydlidar" not in log.read_text()
             request("/nav/start", {"map": "../room.yaml"}, 409)
+            request("/start", {"mapping_mode": "unknown"}, 409)
+            assert "start_ydlidar" not in log.read_text()
             request("/start", {})
+            assert request("/state")["mapping_mode"] == "lidar"
             request("/network", dict(switch, stamp=request("/state")["stamp"]), 409)
             request("/nav/start", selection, 409)
             request("/start", {}, 409)
@@ -220,6 +223,7 @@ def test_web():
             grids = node.create_publisher(
                 OccupancyGrid, "/map", QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
             wait_for(lambda: request("/state")["slam"] and grids.get_subscription_count())
+            wait_for(lambda: "launch jdbot_slam cartographer.launch.py" in log.read_text().splitlines())
             frame = OccupancyGrid()
             frame.header.frame_id = "map"
             frame.info.resolution = .05
@@ -237,6 +241,15 @@ def test_web():
             request("/stop", {})
             wait_for(lambda: not request("/state")["stopping"])
             assert request("/state")["grid"] == grid
+            request("/start", {"mapping_mode": "fused"})
+            request("/start", {"mapping_mode": "lidar"}, 409)
+            assert request("/state")["mapping_mode"] == "fused"
+            wait_for(lambda: "launch jdbot_slam cartographer_wheel_odom.launch.py"
+                     in log.read_text().splitlines())
+            grids.publish(frame)
+            wait_for(lambda: request("/state")["ready"])
+            request("/stop", {})
+            wait_for(lambda: not request("/state")["stopping"])
             request("/nav/start", selection)  # Old clients omit params and localization.
             request("/network", dict(switch, stamp=request("/state")["stamp"]), 409)
             assert request("/state")["grid"] is None

@@ -144,7 +144,8 @@ async function action(path, body) {
   } catch (e) { warn(e.message); }
   finally { busy = false; }
 }
-$('toggle').onclick = () => action(state.mapping ? '/stop' : '/start');
+$('toggle').onclick = () => state.mapping ? action('/stop') :
+  action('/start', {mapping_mode:$('mappingMode').value});
 document.querySelector('form').onsubmit = e => {
   e.preventDefault();
   action('/save', {name:$('name').value.trim()});
@@ -175,6 +176,8 @@ function update() {
   say('detail', !connected ? '请检查小车网络和网页服务' : navPhase ? (nav.map ? '正在加载定位和导航服务' : '选择地图后点击「启动导航」') : !s.mapping ?
     '点击「开始建图」启动雷达' : s.scan ? '正在构建占据栅格地图' : '正在启动 YDLIDAR');
   $('toggle').disabled = s.switching || busy || !connected || (!online && !s.mapping) || s.stopping || !!s.saving;
+  $('mappingMode').disabled = $('toggle').disabled || !!s.mapping;
+  if (s.mapping) $('mappingMode').value = s.mapping_mode;
   $('toggle').classList.toggle('stop', !!s.mapping);
   say('toggle',s.stopping ? '正在停止…' : s.mapping ? '停止建图' : '开始建图');
   $('save').disabled = busy || !connected || !s.ready || !!s.saving;

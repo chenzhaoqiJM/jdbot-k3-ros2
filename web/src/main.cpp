@@ -187,6 +187,7 @@ class Robot {
   double v = 0, w = 0;
   int revision = 0;
   bool mapping = false;
+  std::string mappingMode = "lidar";
   int64_t driveUntil = 0, barrier = 0, lastSeq = 0;
   std::string driver;
 
@@ -262,14 +263,17 @@ class Robot {
 
   static constexpr const char* defaultLocalization = "ofl";
 
-  Reply begin(const std::string& key = "", const std::string& params = "",
-              const std::string& method = defaultLocalization, bool composition = true,
-              const std::string& odomMode = Navigation::defaultOdomMode) {
+  Reply begin(const std::string& odomMode, const std::string& key = "",
+              const std::string& params = "", const std::string& method = defaultLocalization,
+              bool composition = true) {
     if (mapping || nav.enabled() || nav.stopping() || lidar.active() || slam.active() ||
         saver.active())
       return error("请先停止当前的建图或导航任务");
     if (!online()) return error("底盘未就绪，请检查 /odom_base 和 /cmd_vel");
-    if (!key.empty()) {
+    if (key.empty()) {
+      if (odomMode != "lidar" && odomMode != "fused") return error("建图模式无效");
+      mappingMode = odomMode;
+    } else {
       auto reason = nav.select(maps, key, params, method, composition, odomMode);
       if (!reason.empty()) return error(reason);
     }
@@ -355,7 +359,9 @@ class Robot {
       else if (now - std::max(started, lastScan) > 30s)
         stopSession("雷达数据超时，请检查 /dev/ttyUSB0");
       else if (scanning() && !slam.active()) {
-        if (!slam.start({"ros2", "launch", "jdbot_slam", "cartographer.launch.py"}))
+        const auto launch = mappingMode == "fused" ? "cartographer_wheel_odom.launch.py"
+                                                   : "cartographer.launch.py";
+        if (!slam.start({"ros2", "launch", "jdbot_slam", launch}))
           stopSession("无法启动 Cartographer");
         else
           started = now;
@@ -412,6 +418,7 @@ class Robot {
               {"v", v},
               {"w", w},
               {"mapping", mapping},
+              {"mapping_mode", mappingMode},
               {"stopping", lidar.stopping() || slam.stopping() || nav.stopping()},
               {"nav", std::move(navigation)},
               {"scan", scanning()},
@@ -484,7 +491,7 @@ class Robot {
         brake();
         return {200, "{}"};
       }
-      if (path == "/start") return begin();
+      if (path == "/start") return begin(message.value("mapping_mode", "lidar"));
       if (path == "/nav/start") {
         const auto key = message.at("map").get<std::string>();
         if (key.empty()) return error("请选择地图");
@@ -492,9 +499,9 @@ class Robot {
         const std::string odomMode = message.contains("odom_mode")
             ? message.at("odom_mode").get<std::string>()
             : (message.value("use_wheel_odom", true) ? Navigation::defaultOdomMode : "lidar");
-        return begin(key, message.value("params", Navigation::defaultParams),
+        return begin(odomMode, key, message.value("params", Navigation::defaultParams),
                      message.value("localization", std::string(defaultLocalization)),
-                     message.value("use_composition", true), odomMode);
+                     message.value("use_composition", true));
       }
       if (path == "/nav/relocalize") {
         const auto stamp = message.at("stamp").get<int64_t>();
