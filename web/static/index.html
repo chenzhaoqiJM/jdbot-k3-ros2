@@ -63,6 +63,8 @@
       <select id="mappingMode" disabled>
         <option value="lidar" selected>纯激光（默认）</option>
         <option value="fused">激光 + 轮式里程计融合</option>
+        <option value="fused_loop">激光 + 轮式里程计 + 回环检测</option>
+        <option value="fused_toolbox">Cartographer 轮式融合 + SLAM Toolbox</option>
       </select>
       <button id="toggle" class="primary" disabled>开始建图</button>
       <label for="name">地图名称</label>

@@ -241,15 +241,21 @@ def test_web():
             request("/stop", {})
             wait_for(lambda: not request("/state")["stopping"])
             assert request("/state")["grid"] == grid
-            request("/start", {"mapping_mode": "fused"})
-            request("/start", {"mapping_mode": "lidar"}, 409)
-            assert request("/state")["mapping_mode"] == "fused"
-            wait_for(lambda: "launch jdbot_slam cartographer_wheel_odom.launch.py"
-                     in log.read_text().splitlines())
-            grids.publish(frame)
-            wait_for(lambda: request("/state")["ready"])
-            request("/stop", {})
-            wait_for(lambda: not request("/state")["stopping"])
+            wheel_launch = "launch jdbot_slam cartographer_wheel_odom.launch.py"
+            for mode, command in (
+                ("fused_loop", wheel_launch + " loop_closure:=true"),
+                ("fused_toolbox", "launch jdbot_slam cartographer_slam_toolbox.launch.py"),
+                ("fused", wheel_launch),
+            ):
+                before = len(log.read_text().splitlines())
+                request("/start", {"mapping_mode": mode})
+                request("/start", {"mapping_mode": "lidar"}, 409)
+                assert request("/state")["mapping_mode"] == mode
+                wait_for(lambda: command in log.read_text().splitlines()[before:])
+                grids.publish(frame)
+                wait_for(lambda: request("/state")["ready"])
+                request("/stop", {})
+                wait_for(lambda: not request("/state")["stopping"])
             request("/nav/start", selection)  # Old clients omit params and localization.
             request("/network", dict(switch, stamp=request("/state")["stamp"]), 409)
             assert request("/state")["grid"] is None

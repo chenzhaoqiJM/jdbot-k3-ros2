@@ -11,6 +11,7 @@
 #include <fstream>
 #include <geometry_msgs/msg/twist.hpp>
 #include <iostream>
+#include <map>
 #include <mutex>
 #include <nav_msgs/msg/occupancy_grid.hpp>
 #include <nav_msgs/msg/odometry.hpp>
@@ -19,6 +20,7 @@
 #include <sensor_msgs/msg/laser_scan.hpp>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "http.hpp"
 #include "localization.hpp"
@@ -35,6 +37,13 @@ using Scan = sensor_msgs::msg::LaserScan;
 using Odom = nav_msgs::msg::Odometry;
 
 namespace {
+const std::map<std::string, std::vector<std::string>> mappingLaunches = {
+    {"lidar", {"cartographer.launch.py"}},
+    {"fused", {"cartographer_wheel_odom.launch.py"}},
+    {"fused_loop", {"cartographer_wheel_odom.launch.py", "loop_closure:=true"}},
+    {"fused_toolbox", {"cartographer_slam_toolbox.launch.py"}},
+};
+
 volatile std::sig_atomic_t quitting = 0;
 void interrupt(int) { quitting = 1; }
 int64_t millis() {
@@ -271,7 +280,7 @@ class Robot {
       return error("请先停止当前的建图或导航任务");
     if (!online()) return error("底盘未就绪，请检查 /odom_base 和 /cmd_vel");
     if (key.empty()) {
-      if (odomMode != "lidar" && odomMode != "fused") return error("建图模式无效");
+      if (!mappingLaunches.count(odomMode)) return error("建图模式无效");
       mappingMode = odomMode;
     } else {
       auto reason = nav.select(maps, key, params, method, composition, odomMode);
@@ -359,14 +368,15 @@ class Robot {
       else if (now - std::max(started, lastScan) > 30s)
         stopSession("雷达数据超时，请检查 /dev/ttyUSB0");
       else if (scanning() && !slam.active()) {
-        const auto launch = mappingMode == "fused" ? "cartographer_wheel_odom.launch.py"
-                                                   : "cartographer.launch.py";
-        if (!slam.start({"ros2", "launch", "jdbot_slam", launch}))
-          stopSession("无法启动 Cartographer");
+        std::vector<std::string> args = {"ros2", "launch", "jdbot_slam"};
+        const auto& launch = mappingLaunches.at(mappingMode);
+        args.insert(args.end(), launch.begin(), launch.end());
+        if (!slam.start(std::move(args)))
+          stopSession("无法启动建图服务");
         else
           started = now;
       } else if (slam.active() && now - std::max(started, lastMap) > 45s) {
-        stopSession("地图数据超时，请检查 Cartographer 和 TF");
+        stopSession("地图数据超时，请检查建图节点和 TF");
       }
     }
     if (saver.poll()) {

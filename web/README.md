@@ -37,12 +37,14 @@ ssh k3car@10.0.91.87 'tail -n 50 ~/jdbot_ws/jdbot_web.log'
    | 角速度 | 0.50 rad/s | 0.05–1.50 rad/s | 0.05 rad/s |
 
 2. 松键、空格、Esc、红色方块或页面失焦会立即请求停车。手动遥控时，服务端连续 380 ms 没有收到有效指令就发布零速度，底盘另有独立的 400 ms 超时。页面超过 500 ms 未更新状态会停止遥控。服务端拒绝超过 600 ms 的状态时间戳，并限制指令最迟在该时间戳后 650 ms 失效。网页没有避障和硬件急停能力。编辑地图名称时方向键用于移动光标，点击输入框以外的位置恢复遥控。
-3. 在「激光建图」中选择建图模式，点击「开始建图」。服务启动 `start_ydlidar.launch.py`，收到 `/scan` 后按所选模式启动 Cartographer。
+3. 在「激光建图」中选择建图模式，点击「开始建图」。服务启动 `start_ydlidar.launch.py`，收到 `/scan` 后按所选模式启动建图节点。
    - **纯激光（默认）** 使用 `cartographer.launch.py`。旧客户端调用 `POST /start` 时省略 `mapping_mode` 等同于传入 `"lidar"`。
    - **激光 + 轮式里程计融合** 对应 `{"mapping_mode":"fused"}`。新入口 `ros2 launch jdbot_slam cartographer_wheel_odom.launch.py` 复用原建图流程，启用 `use_odometry`，从 `/odom_base` 接收底盘里程计。单独启动时可用 `odom_topic:=/其他话题` 覆盖。底盘保持 `publish_tf:=false`，由 Cartographer 发布 `map → odom → base_footprint`。融合建图需要持续收到轮式里程计。
+   - **激光 + 轮式里程计 + 回环检测** 对应 `{"mapping_mode":"fused_loop"}`，启动命令为 `ros2 launch jdbot_slam cartographer_wheel_odom.launch.py loop_closure:=true`。仅此模式使用 [wheel_odom_loop.lua](../jdbot_slam/config/wheel_odom_loop.lua) 搜索回环约束并周期性优化位姿图。建议绕行后再次经过起点附近特征清晰的区域，等地图更新并检查墙体对齐后再保存。相似走廊可能误匹配，回到原处也不保证每次都能检出回环。
+   - **Cartographer 轮式融合 + SLAM Toolbox** 对应 `{"mapping_mode":"fused_toolbox"}`，启动命令为 `ros2 launch jdbot_slam cartographer_slam_toolbox.launch.py`。Cartographer 局部前端融合 `/scan` 和 `/odom_base`，发布 `/odom` 与 `odom → base_footprint`。异步 SLAM Toolbox 根据扫描时刻的 TF 和 `/scan` 建图、检测回环并优化位姿图，独立发布 `map → odom` 和 `/map`。建图参数来自 [mapper_params_online_async.yaml](../jdbot_slam/config/mapper_params_online_async.yaml)，启动文件将基座设为 `base_footprint`。底盘保持 `publish_tf:=false`。网页保存的是栅格地图，不能用它恢复位姿图。
    - 等待首帧 `/map`，地图会叠加 TF 位姿、实时扫描点和当前页面记录的轨迹。可滚轮缩放、拖拽或点击适应地图。刷新页面会重置轨迹和视角，建图进程继续运行。切换模式前先保存地图并停止建图。建图模式与导航的里程计模式独立。
 4. **先保存，再停止建图**。地图名可用英文字母、数字、下划线和短横线，最长 48 字符，首字符不能是短横线。同名文件不会被覆盖。点击「保存地图」，等页面显示本次保存的 YAML 路径。Nav2 同时在远端 `~/jdbot_ws/maps/` 写入同名 PGM。保存后仍可继续建图。
-5. 「停止建图」会停车并关闭 Cartographer 和雷达，保留底盘和最后一帧预览。再次开始会建立一张新地图。关掉浏览器不会关闭服务。结束使用后在电脑执行以下命令关闭全部由服务启动的节点。
+5. 「停止建图」会停车并关闭建图节点和雷达，保留底盘和最后一帧预览。再次开始会建立一张新地图。关掉浏览器不会关闭服务。结束使用后在电脑执行以下命令关闭全部由服务启动的节点。
 
 ```bash
 ssh k3car@10.0.91.87 '~/jdbot_ws/jdbot-k3-ros2/web/service.sh stop'
@@ -244,7 +246,7 @@ rsync -aR web jdbot_slam cartographer_lidar_odometry third_party/prism_loc jdbot
   k3car@10.0.91.87:jdbot_ws/jdbot-k3-ros2/
 ```
 
-远端准备好仓库 [安装说明](../installation.md) 中的驱动、Cartographer 和 Nav2，以及 `libopencv-dev libevent-dev libminizip-dev libpng-dev nlohmann-json3-dev pkg-config libyaml-cpp-dev`、`nav2_theta_star_planner`、`nav2_msgs`、`rclcpp_action` 和 `launch_xml`。在已编译过其余机器人包的工作区执行以下命令。使用支持 OpenMP 的 GCC 构建。仓库内的 `jdbot_ofl` 提供匹配库与定位节点，无需另装上游 OFL 节点。静态文件也会在构建时安装。
+远端准备好仓库 [安装说明](../installation.md) 中的驱动、Cartographer、SLAM Toolbox（`slam_toolbox`）和 Nav2，以及 `libopencv-dev libevent-dev libminizip-dev libpng-dev nlohmann-json3-dev pkg-config libyaml-cpp-dev`、`nav2_theta_star_planner`、`nav2_msgs`、`rclcpp_action` 和 `launch_xml`。在已编译过其余机器人包的工作区执行以下命令。使用支持 OpenMP 的 GCC 构建。仓库内的 `jdbot_ofl` 提供匹配库与定位节点，无需另装上游 OFL 节点。静态文件也会在构建时安装。
 
 ```bash
 cd ~/jdbot_ws
